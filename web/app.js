@@ -145,7 +145,9 @@ async function loadSlo() {
     const budgetPct = (s.budget * 100).toFixed(2);
     const valid = s.promtoolValid
       ? `<span class="badge ok">promtool ✓</span>`
-      : `<span class="badge bad">promtool ✗</span>`;
+      : s.promtoolValid === null // null = promtool is not installed, so nothing was checked
+        ? `<span class="badge">promtool not installed</span>`
+        : `<span class="badge bad">promtool ✗</span>`;
     const summary =
       `<div class="slo-summary">` +
       `<div class="stat"><div class="label">service</div><div class="value small">${esc(s.service)}</div></div>` +

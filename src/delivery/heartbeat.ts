@@ -159,7 +159,11 @@ async function probeChannel(channel: Channel): Promise<ChannelResult> {
     return { ...base, delivered: false, latencyMs, error: `HTTP ${res.status}` };
   } catch (err) {
     const latencyMs = Math.round(performance.now() - start);
-    const message = err instanceof Error ? err.message : String(err);
+    // fetch quotes a target it cannot parse, and the target can be a routing key or a secret URL.
+    const message = (err instanceof Error ? err.message : String(err)).replaceAll(
+      channel.target,
+      "[target]",
+    );
     return { ...base, delivered: false, latencyMs, error: message };
   } finally {
     clearTimeout(timer);

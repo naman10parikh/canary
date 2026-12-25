@@ -39,8 +39,11 @@ const rateWithoutFloor: Detector = {
         const windowEnd = Math.min(file.lines.length, i + 4);
         const windowText = file.lines.slice(windowStart, windowEnd).join("\n");
         const hasFloor =
-          /count\s*\([^)]*\)\s*[><]=?\s*\d+/i.test(windowText) ||
-          /_count\b[^\n]*[><]=?\s*\d+/i.test(windowText) ||
+          // a floor is a whole number: `> 0.05` / `> 5%` is the rate threshold itself, not a floor
+          /count\s*\([^)]*\)\s*[><]=?\s*\d+(?![\d.]|\s*%)/i.test(windowText) ||
+          /_count\b[^\n]*[><]=?\s*\d+(?![\d.]|\s*%)/i.test(windowText) ||
+          // a requests-per-second floor may be a decimal: `and rate(x_count[5m]) > 0.5` (no division)
+          /\band\b[^\n/]*_count\b[^\n/]*>=?\s*\d/i.test(windowText) ||
           /\band\b[\s\S]*?[><]=?\s*\d+\s*$/im.test(windowText);
         if (!hasFloor) {
           findings.push(

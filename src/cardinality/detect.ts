@@ -15,6 +15,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { CanaryError } from "../lib/cli-result.js";
 
+/** A trace id used as a metric label: in labelNames: [...], .labels({...}) or by (...). */
+const TRACE_ID_AS_LABEL =
+  /(?:labelnames\s*:\s*\[[^\]]*|\.labels\(\s*\{[^}]*|\bby\s*\([^)]*)trace_?id/i;
+
 /** Label-name fragments whose value space is unbounded → must not be a metric dimension. */
 const UNBOUNDED_LABELS = [
   "user_id",
@@ -34,6 +38,13 @@ const UNBOUNDED_LABELS = [
   "ip",
   "ip_address",
 ];
+
+/**
+ * `ip` as its own word (ip, client_ip, clientIp, clientip, ipaddr), not the "ip" inside
+ * "description" or "pipeline", which appear on ordinary metric declarations.
+ */
+const IP_LABEL =
+  /(?<![A-Za-z])[iI][pP](?:s|v[46]|addr(?:ess)?)?(?![a-z])|[a-z]I[pP](?![a-z])|(?:client|remote|source|src|dst|user|host|peer)ip(?![a-z])/;
 
 /** One unbounded-label finding. */
 export interface CardinalityFinding {
@@ -67,7 +78,7 @@ export interface CardinalityResult {
 function lineFlagsLabel(line: string, label: string): boolean {
   const l = line.toLowerCase();
   const lab = label.toLowerCase();
-  if (!l.includes(lab)) return false;
+  if (lab === "ip" ? !IP_LABEL.test(line) : !l.includes(lab)) return false;
   // explicit label-list / labelNames / by(...) / {label="..."} contexts
   const labelContext =
     /labelnames\s*:|labels?\s*[:(]|by\s*\(|\{[^}]*=|histogram|counter|gauge|metric|\.observe\(|\.inc\(|\.labels\(/i.test(
@@ -75,7 +86,10 @@ function lineFlagsLabel(line: string, label: string): boolean {
     );
   // exclude obvious non-metric uses (a trace attribute, a log field, a SQL column)
   const traceOrLogContext =
-    /span\.|setAttribute|trace|logger\.|console\.|select |insert |where /i.test(line);
+    /span\.|setAttribute|trace|logger\.|console\.|select |insert |where /i.test(
+      // a trace id in a metric's own label list does not make the line trace code
+      TRACE_ID_AS_LABEL.test(line) ? line.replace(/trace_?id/gi, "") : line,
+    );
   return labelContext && !traceOrLogContext;
 }
 

@@ -255,7 +255,7 @@ function runDeterministic() {
   process.stdout.write(`proposal written:             ${proposal.proposalPath} (${proposal.actionCount} action(s), committed=false)\n`);
   process.stdout.write(`gate passed:                  ${gate.gatePassed} (${gate.reason})\n`);
 
-  const allSix = brain && drift && evalResult && proposal && gate;
+  const allSix = brain.ok && drift && evalResult && proposal && gate;
   const ok = Boolean(allSix) && plantedStaleOk && plantedArchivedOk;
   process.stdout.write(ok ? "\nRSI deterministic loop: OK (6 steps complete; planted drift detected; $0)\n" : "\nRSI deterministic loop: FAIL\n");
   return ok ? 0 : 1;

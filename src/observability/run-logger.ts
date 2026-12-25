@@ -19,6 +19,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { resolve, dirname } from "node:path";
+import { logger } from "../lib/logger.js";
 
 /** The append-only run-log path, relative to the repo root (resolved at call time). */
 const RUNS_LOG_REL = "logs/runs.jsonl";
@@ -93,7 +94,7 @@ export async function withRunLog<T>(
     const result = await action();
     const durationMs = elapsedMs(startNs);
     const derived = meta?.(result);
-    await appendRunRecord({
+    await recordRun({
       ts: new Date().toISOString(),
       command,
       "trace.id": traceId,
@@ -106,7 +107,7 @@ export async function withRunLog<T>(
     return result;
   } catch (err) {
     const durationMs = elapsedMs(startNs);
-    await appendRunRecord({
+    await recordRun({
       ts: new Date().toISOString(),
       command,
       "trace.id": traceId,
@@ -117,6 +118,17 @@ export async function withRunLog<T>(
       summary: { error: err instanceof Error ? err.message : String(err) },
     });
     throw err;
+  }
+}
+
+/** Append the record; a log that cannot be written warns and never changes the run's outcome (§9.3). */
+async function recordRun(record: RunRecord): Promise<void> {
+  try {
+    await appendRunRecord(record);
+  } catch (err) {
+    logger.child({ cmd: record.command }).warn("run-log append failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 

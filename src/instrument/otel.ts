@@ -225,7 +225,7 @@ export async function instrumentService(opts: {
 
   const exporter =
     target.kind === "file"
-      ? ({ kind: "file", path: join(dir, target.dir, "spans.jsonl") } as const)
+      ? ({ kind: "file", path: resolve(dir, target.dir, "spans.jsonl") } as const)
       : ({ kind: "otlp", endpoint: target.endpoint } as const);
 
   return {

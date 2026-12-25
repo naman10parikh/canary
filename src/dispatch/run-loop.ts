@@ -119,6 +119,8 @@ export async function runLoop(opts: RunLoopOptions): Promise<RunLoopResult> {
   // ── STEP 2: emit (boot the instrumented service + hit the throw route) ────────────────
   // Needs a bootable entrypoint. The output of step 1 (the bootstrap) feeds the boot command.
   const sinkAbs = join(dir, sinkDir);
+  // The sink is append-only: only spans added after this point prove THIS run captured anything.
+  const spansBefore = readSpanSink(sinkAbs).length;
   const entry = opts.entrypoint ?? inferEntrypoint(dir);
   if (!entry) {
     steps.push({
@@ -167,7 +169,7 @@ export async function runLoop(opts: RunLoopOptions): Promise<RunLoopResult> {
       detail: "emit was skipped (no bootable target) — span assertion deferred to E20/E22.",
     });
   } else {
-    const spans = readSpanSink(sinkAbs);
+    const spans = readSpanSink(sinkAbs).slice(spansBefore);
     const captured = spanHasException(spans);
     steps.push({
       step: "assert-captured",

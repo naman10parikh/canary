@@ -34,6 +34,14 @@ describe("delivery heartbeat (S5 / A4 — the differentiator)", () => {
     expect(r.escalations).toEqual([]);
   });
 
+  it("never repeats a channel's target (a routing key) in the reported error", async () => {
+    const target = "fake-routing-key-for-test";
+    const r = await runHeartbeat([{ name: "pd", type: "pagerduty", target }]);
+    expect(r.dead).toEqual(["pd"]);
+    expect(r.channels[0]?.error).toBeTruthy();
+    expect(JSON.stringify(r)).not.toContain(target);
+  });
+
   it("throws BAD_INPUT when no channels are configured (a firing rule != a delivered page)", async () => {
     await expect(runHeartbeat([])).rejects.toThrow(CanaryError);
   });
