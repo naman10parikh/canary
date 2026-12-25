@@ -47,8 +47,8 @@ function hasTextExtension(name: string): boolean {
   return TEXT_EXTENSIONS.has(name.slice(dot).toLowerCase());
 }
 
-/** Recursively collect text files under `root`. */
-export function scanDir(root: string): ScannedFile[] {
+/** Recursively collect text files under `root`. `onLimit` runs if MAX_FILES left folders unread. */
+export function scanDir(root: string, onLimit?: () => void): ScannedFile[] {
   let rootStat;
   try {
     rootStat = statSync(root);
@@ -99,5 +99,6 @@ export function scanDir(root: string): ScannedFile[] {
       });
     }
   }
+  if (stack.length > 0) onLimit?.();
   return out;
 }

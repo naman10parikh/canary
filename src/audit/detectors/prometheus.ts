@@ -39,7 +39,8 @@ const deadOnCallTools: Detector = {
   detect(ctx) {
     const findings: Finding[] = [];
     findings.push(
-      ...matchLines(ctx, /\bopsgenie\b/i, (file, line) =>
+      // no word boundaries: the real keys are opsgenie_configs, OPSGENIE_API_KEY, opsgenieConfigs
+      ...matchLines(ctx, /opsgenie/i, (file, line) =>
         finding(
           "§10.3",
           "dead-tool-opsgenie",

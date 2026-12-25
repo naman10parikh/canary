@@ -12,13 +12,19 @@ import { emitResult, runCommand, type OutputOptions } from "../../lib/cli-result
 import { logger } from "../../lib/logger.js";
 
 function renderHuman(r: CardinalityResult): string {
+  const limitNote =
+    "  ! the scan stopped at its file limit, so some folders were not checked. Scan the subfolders one at a time.";
   if (r.unboundedLabels.length === 0) {
+    if (r.truncated) {
+      return `canary cardinality → ${r.dir}\n  no unbounded metric labels in the files scanned.\n${limitNote}`;
+    }
     return `canary cardinality → ${r.dir}\n  clean — no unbounded metric labels found.`;
   }
   const lines = [`canary cardinality → ${r.dir}`, `  ${r.unboundedLabels.length} unbounded label(s):`];
   for (const f of r.unboundedLabels) {
     lines.push(`  ✗ '${f.label}'  ${f.file}:${f.line}  → belongs on a ${f.belongsOn}`);
   }
+  if (r.truncated) lines.push(limitNote);
   lines.push("", "  Collector config to strip them:", r.collectorConfig);
   return lines.join("\n");
 }

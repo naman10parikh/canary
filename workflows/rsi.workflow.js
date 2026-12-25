@@ -230,7 +230,7 @@ function claudeHalf() {
   return { ran: true };
 }
 
-/** Run the deterministic 6-step loop. Returns an exit code (0 = all 6 ran). */
+/** Run the deterministic 6-step loop. Returns an exit code (0 = all 6 ran and no eval that ran was red). */
 function runDeterministic() {
   process.stdout.write("canary RSI — deterministic $0/tokenless loop (6 steps + death-watch)\n");
 
@@ -256,7 +256,9 @@ function runDeterministic() {
   process.stdout.write(`gate passed:                  ${gate.gatePassed} (${gate.reason})\n`);
 
   const allSix = brain.ok && drift && evalResult && proposal && gate;
-  const ok = Boolean(allSix) && plantedStaleOk && plantedArchivedOk;
+  // An absent eval/ only defers the gate. An eval that ran and failed is a failed step.
+  const evalFailed = evalResult.ran && !evalResult.passed;
+  const ok = Boolean(allSix) && !evalFailed && plantedStaleOk && plantedArchivedOk;
   process.stdout.write(ok ? "\nRSI deterministic loop: OK (6 steps complete; planted drift detected; $0)\n" : "\nRSI deterministic loop: FAIL\n");
   return ok ? 0 : 1;
 }

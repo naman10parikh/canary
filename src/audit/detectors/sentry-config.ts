@@ -51,7 +51,10 @@ const adBlockerTunnel: Detector = {
   description: "Browser Sentry app with no `tunnel` → events silently dropped by ad-blockers.",
   detect(ctx) {
     if (!usesSentry(ctx) || !looksBrowserApp(ctx)) return [];
-    if (corpusHas(ctx, /tunnel\s*:/)) return []; // tunnel configured → not a footgun
+    // tunnel configured (tunnelRoute in Next.js) → not a footgun. Only code counts: a comment, or
+    // the `tunnel:` key of a Cloudflare YAML, configures nothing in Sentry.
+    const code = { ...ctx, files: ctx.files.filter((f) => /\.[cm]?[jt]sx?$/i.test(f.rel)) };
+    if (corpusHas(code, /^(?!\s*(?:\/\/|\/\*|\*)).*\btunnel(?:Route)?\s*:/m)) return [];
     // file-level finding on the first Sentry.init we can locate.
     const findings: Finding[] = matchLines(ctx, /Sentry\.init\s*\(/, (file, line) =>
       looksProd(file.rel)
@@ -98,7 +101,7 @@ const missingSourceMaps: Detector = {
     if (!usesSentry(ctx)) return [];
     const hasUploadWiring = corpusHas(
       ctx,
-      /@sentry\/(webpack|vite|esbuild|rollup)-plugin|sentryWebpackPlugin|sentryVitePlugin|sentry-cli\s+sourcemaps|sourcemaps\s+inject/,
+      /@sentry\/(webpack|vite|esbuild|rollup)-plugin|sentryWebpackPlugin|sentryVitePlugin|sentry-cli\s+sourcemaps|sourcemaps\s+inject|withSentryConfig\s*\((?![\s\S]*\bdisable\s*:\s*true)/,
     );
     if (hasUploadWiring) return [];
     const findings: Finding[] = matchLines(ctx, /Sentry\.init\s*\(/, (file, line) =>

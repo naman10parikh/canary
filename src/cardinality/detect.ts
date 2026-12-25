@@ -23,11 +23,14 @@ const TRACE_ID_AS_LABEL =
 const UNBOUNDED_LABELS = [
   "user_id",
   "userid",
+  "user.id", // the OTel attribute spelling
   "request_id",
   "requestid",
+  "request.id",
   "trace_id", // on a METRIC (it belongs on the trace itself)
   "span_id", // OTel #44478
   "session_id",
+  "session.id",
   "email",
   "url.path",
   "url_path",
@@ -62,6 +65,8 @@ export interface CardinalityFinding {
 export interface CardinalityResult {
   dir: string;
   unboundedLabels: CardinalityFinding[];
+  /** true if the scan hit its file limit and left folders unread. */
+  truncated: boolean;
   /** a single combined Collector config stripping all offenders (convenience). */
   collectorConfig: string;
 }
@@ -79,9 +84,11 @@ function lineFlagsLabel(line: string, label: string): boolean {
   const l = line.toLowerCase();
   const lab = label.toLowerCase();
   if (lab === "ip" ? !IP_LABEL.test(line) : !l.includes(lab)) return false;
+  // `user.id` is an attribute name only when quoted; bare, it is a JS property read
+  if (lab.endsWith(".id") && !l.includes(`'${lab}'`) && !l.includes(`"${lab}"`)) return false;
   // explicit label-list / labelNames / by(...) / {label="..."} contexts
   const labelContext =
-    /labelnames\s*:|labels?\s*[:(]|by\s*\(|\{[^}]*=|histogram|counter|gauge|metric|\.observe\(|\.inc\(|\.labels\(/i.test(
+    /labelnames\s*:|labels?\s*[:(]|by\s*\(|(?:^|[\w:"'`])\{\s*[a-z_][\w.]*\s*(?:=~|!~|!=|=)\s*\\?["']|histogram|counter|gauge|metric|\.observe\(|\.inc\(|\.labels\(/i.test(
       line,
     );
   // exclude obvious non-metric uses (a trace attribute, a log field, a SQL column)
@@ -91,6 +98,13 @@ function lineFlagsLabel(line: string, label: string): boolean {
       TRACE_ID_AS_LABEL.test(line) ? line.replace(/trace_?id/gi, "") : line,
     );
   return labelContext && !traceOrLogContext;
+}
+
+/** The label in the case the line uses (`userId`, not `userid`): Collector keys are case-sensitive. */
+function labelAsWritten(line: string, label: string): string {
+  const name = label.replace(/\./g, "\\.");
+  const found: string[] = line.match(new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, "gi")) ?? [];
+  return found.includes(label) ? label : (found[0] ?? label);
 }
 
 function collectorSnippetFor(labels: string[]): string {
@@ -106,7 +120,10 @@ ${keys.length > 0 ? keys.replace(/^        - /gm, "      - key: ").replace(/$/gm
 }
 
 /** Walk a dir (bounded) and collect text lines for the cardinality scan. */
-function* iterLines(root: string): Generator<{ rel: string; line: number; text: string }> {
+function* iterLines(
+  root: string,
+  onLimit: () => void,
+): Generator<{ rel: string; line: number; text: string }> {
   const stack = [root];
   const skip = new Set(["node_modules", ".git", "dist", "build", ".next", ".otel-out"]);
   const exts = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".yml", ".yaml", ".promql", ".rules", ".json"]);
@@ -149,6 +166,7 @@ function* iterLines(root: string): Generator<{ rel: string; line: number; text: 
       }
     }
   }
+  if (stack.length > 0) onLimit();
 }
 
 /** Detect unbounded metric labels under `dir`. */
@@ -172,20 +190,25 @@ export function detectCardinality(dir: string): CardinalityResult {
   // entry (`user_id` precedes `userid` in the list).
   const seenAt = new Set<string>();
   const normLabel = (l: string) => l.toLowerCase().replace(/[_.]/g, "");
-  for (const { rel, line, text } of iterLines(dir)) {
+  let truncated = false as boolean;
+  const onLimit = () => {
+    truncated = true;
+  };
+  for (const { rel, line, text } of iterLines(dir, onLimit)) {
     for (const label of UNBOUNDED_LABELS) {
       if (lineFlagsLabel(text, label)) {
         const dedupeKey = `${rel}:${line}:${normLabel(label)}`;
         if (seenAt.has(dedupeKey)) continue;
         seenAt.add(dedupeKey);
+        const written = labelAsWritten(text, label);
         findings.push({
-          label,
+          label: written,
           file: rel,
           line,
           belongsOn: "trace/event",
-          collectorConfig: collectorSnippetFor([label]),
+          collectorConfig: collectorSnippetFor([written]),
         });
-        seenLabels.add(label);
+        seenLabels.add(written);
       }
     }
   }
@@ -193,6 +216,7 @@ export function detectCardinality(dir: string): CardinalityResult {
   return {
     dir,
     unboundedLabels: findings,
+    truncated,
     collectorConfig: collectorSnippetFor([...seenLabels]),
   };
 }

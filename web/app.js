@@ -206,26 +206,31 @@ async function loadDelivery() {
 }
 
 /* ------------------------------------------------------- ask the employee --- */
+let askSeq = 0; // the newest question; an older one that finishes late must not overwrite its answer
 async function ask() {
   const q = $("#ask-q").value.trim();
   if (!q) return;
   const out = $("#ask-answer");
+  const asked = ++askSeq;
   out.innerHTML = `<span class="loading">Asking canary…</span>`;
   const isId = /^(S\d+|§?[0-9][0-9a-z.]*|[A-Da-d]\d+)$/.test(q);
   try {
     if (isId) {
       const r = await getJson(`/api/explain?id=${encodeURIComponent(q)}`);
+      if (asked !== askSeq) return;
       out.innerHTML =
         `<div class="card"><div class="mono" style="color:var(--amber);margin-bottom:8px">${esc(r.id)} · ${esc(r.source)}</div><pre style="margin:0;white-space:pre-wrap;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:var(--text-dim)">${renderMarkdownLite(r.body)}</pre></div>` +
         boundaryNote();
     } else {
       const { hits } = await getJson(`/api/brain?q=${encodeURIComponent(q)}`);
+      if (asked !== askSeq) return;
       if (!hits.length) { out.innerHTML = `<span class="empty">canary has no opinion on that (no brain hit).</span>` + boundaryNote(); return; }
       const top = hits[0];
       let detail = "";
       if (top.id) {
         try { const r = await getJson(`/api/explain?id=${encodeURIComponent(top.id)}`); detail = `<pre style="margin:10px 0 0;white-space:pre-wrap;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:var(--text-dim)">${renderMarkdownLite(r.body)}</pre>`; } catch { /* fall back to the hit heading */ }
       }
+      if (asked !== askSeq) return;
       const others = hits.slice(1).map((h) => `<div class="hit"><span class="id">${esc(h.id || "—")}</span><span class="heading">${esc(h.heading || h.file)}</span></div>`).join("");
       out.innerHTML =
         `<div class="card"><div class="mono" style="color:var(--amber);margin-bottom:6px">${esc(top.id || top.file)}</div><div style="color:var(--text)">${esc(top.heading || "")}</div>${detail}</div>` +
@@ -233,6 +238,7 @@ async function ask() {
         boundaryNote();
     }
   } catch (err) {
+    if (asked !== askSeq) return;
     out.innerHTML = `<span class="error">${esc(err.message)}</span>`;
   }
 }

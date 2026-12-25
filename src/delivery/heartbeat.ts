@@ -83,7 +83,8 @@ export function loadChannels(opts: {
     }
   }
 
-  if (opts.channelFilter) {
+  // An empty filter (an unset shell variable) must match nothing, never page every channel.
+  if (opts.channelFilter !== undefined) {
     channels = channels.filter((c) => c.type === opts.channelFilter || c.name === opts.channelFilter);
   }
 
@@ -147,23 +148,33 @@ async function probeChannel(channel: Channel): Promise<ChannelResult> {
   const payload = syntheticPayload(channel);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  let url = channel.target;
   try {
-    const res = await fetch(channel.target, {
+    const init = {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
       signal: controller.signal,
-    });
+      // A followed 301/302/303 becomes a GET with no body: a login page's 200 is not a delivered page.
+      redirect: "manual" as const,
+    };
+    let res = await fetch(url, init);
+    // 307 and 308 keep the POST and its body, so the page still reaches the new address.
+    for (let hop = 0; hop < 5 && (res.status === 307 || res.status === 308); hop++) {
+      const location = res.headers.get("location");
+      if (!location) break;
+      url = new URL(location, url).href;
+      res = await fetch(url, init);
+    }
     const latencyMs = Math.round(performance.now() - start);
     if (res.ok) return { ...base, delivered: true, latencyMs };
     return { ...base, delivered: false, latencyMs, error: `HTTP ${res.status}` };
   } catch (err) {
     const latencyMs = Math.round(performance.now() - start);
     // fetch quotes a target it cannot parse, and the target can be a routing key or a secret URL.
-    const message = (err instanceof Error ? err.message : String(err)).replaceAll(
-      channel.target,
-      "[target]",
-    );
+    const message = (err instanceof Error ? err.message : String(err))
+      .replaceAll(channel.target, "[target]")
+      .replaceAll(url, "[target]");
     return { ...base, delivered: false, latencyMs, error: message };
   } finally {
     clearTimeout(timer);

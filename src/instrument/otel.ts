@@ -56,7 +56,8 @@ export function parseOtlpTarget(raw: string | undefined): OtlpTarget {
     return { kind: "file", dir };
   }
   if (raw.startsWith("http://") || raw.startsWith("https://")) {
-    return { kind: "otlp", endpoint: raw };
+    // the exporter block appends /v1/traces, so a full traces URL is cut back to its base.
+    return { kind: "otlp", endpoint: raw.replace(/\/v1\/traces\/?$/, "") };
   }
   throw new CanaryError(
     "BAD_INPUT",
@@ -106,6 +107,8 @@ import {
 
 ${exporterBlock}
 
+// The HTTP instrumentation emits the stable http.server.request.duration only on opt-in.
+process.env.OTEL_SEMCONV_STABILITY_OPT_IN ||= 'http/dup';
 const sdk = new NodeSDK({
   resource: resourceFromAttributes({
     [ATTR_SERVICE_NAME]: ${JSON.stringify(serviceName)},
@@ -124,8 +127,16 @@ const sdk = new NodeSDK({
 
 sdk.start();
 
-process.on('SIGTERM', () => { sdk.shutdown().finally(() => process.exit(0)); });
-process.on('beforeExit', () => { sdk.shutdown(); });
+process.on('SIGTERM', () => {
+  // Count now: a once() listener is already gone when the flush ends.
+  const appDrains = process.listenerCount('SIGTERM') > 1;
+  sdk.shutdown().catch(() => undefined).then(() => {
+    // An app with its own SIGTERM handler drains and exits itself; the timer is only a backstop.
+    if (appDrains) setTimeout(() => process.exit(0), 25000).unref();
+    else process.exit(0);
+  });
+});
+process.once('beforeExit', () => { sdk.shutdown().catch((err) => process.stderr.write('canary: last telemetry was not sent: ' + err + '\\n')); });
 `;
 }
 
@@ -141,7 +152,12 @@ import { join } from 'node:path';
 
 // A zero-dependency local span sink. Writes finished spans as JSONL to ${dir}/spans.jsonl.
 // This is the faithful local OTLP path (Q0/D15): no collector, no creds, no network.
-mkdirSync(${safeDir}, { recursive: true });
+try {
+  mkdirSync(${safeDir}, { recursive: true });
+} catch (err) {
+  // the same rule as onEnd below (§9.3): warn, and let the app start without a sink.
+  process.stderr.write('canary: cannot create the span sink, spans will be lost: ' + err + '\\n');
+}
 const SPAN_SINK = join(${safeDir}, 'spans.jsonl');
 
 const canarySpanProcessor = {
@@ -180,6 +196,8 @@ function renderOtlpExporterBlock(endpoint: string): string {
   return `import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 
+// NodeSDK exports metrics by itself: send them to the same endpoint unless the env names one.
+if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT) process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT ||= ${JSON.stringify(endpoint.replace(/\/$/, "") + "/v1/metrics")};
 // Emit real OTLP spans over HTTP to the configured endpoint. The local file sink is the
 // merge-gate path; this is the additive "ship to a backend" path.
 const canarySpanProcessor = new BatchSpanProcessor(

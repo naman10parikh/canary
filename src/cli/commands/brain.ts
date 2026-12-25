@@ -34,7 +34,12 @@ export interface BrainResult {
 }
 
 /** Pull an S-/§-/A- ID out of a brain heading line. */
-function extractId(heading: string): string | null {
+function extractId(heading: string, file: string): string | null {
+  // A pitfall's own number leads its heading; a later § is only a source citation.
+  if (file.endsWith("KNOWN-PITFALLS.md")) {
+    const own = /^§?(\d+[a-z]?(?:\.\d+)?)\b/i.exec(heading);
+    if (own) return `§${own[1]}`;
+  }
   // S-IDs: "## S5 — ..."; §-IDs: "## §1b.3 ..." or "### 1b.3"; A-IDs: "### A4. ..."
   const s = /\bS(\d+)\b/.exec(heading);
   if (s) return `S${s[1]}`;
@@ -68,7 +73,7 @@ export function parseSearchOutput(stdout: string): BrainHit[] {
       const h = /^\s*(#{1,4}\s+.+)$/.exec(line);
       if (h && h[1]) {
         current.heading = h[1].replace(/^#+\s+/, "").trim();
-        current.id = extractId(current.heading);
+        current.id = extractId(current.heading, current.file);
       }
     }
   }
