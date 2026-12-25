@@ -27,7 +27,7 @@
 
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, readdirSync, mkdtempSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync, mkdtempSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, extname } from "node:path";
 import { tmpdir } from "node:os";
@@ -210,7 +210,8 @@ function serveStatic(req, res, pathname) {
     res.end("forbidden");
     return;
   }
-  if (!existsSync(target)) {
+  // A folder is not an asset: reading one throws after the headers are sent, which kills the server.
+  if (!existsSync(target) || !statSync(target).isFile()) {
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("not found");
     return;

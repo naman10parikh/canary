@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runLoop, RUN_LOOP_STEPS } from "../src/dispatch/run-loop.js";
@@ -77,6 +77,41 @@ describe("dispatch run-loop — D16", () => {
     expect(audit?.status).toBe("failed");
     expect(result.ok).toBe(false);
   });
+
+  it("does not count a span left by an earlier run as captured by this one", async () => {
+    const dir = fixture({
+      "package.json": JSON.stringify({ name: "stale", type: "module", main: "server.js" }),
+      "server.js": "// boots, emits no span, exits 0\n",
+    });
+    // Inert stand-ins for the OTel packages, so the generated bootstrap boots offline.
+    const stubs: Record<string, string> = {
+      instrumentation: "export {};\n",
+      "sdk-node": "export class NodeSDK { start() {} async shutdown() {} }\n",
+      "auto-instrumentations-node": "export const getNodeAutoInstrumentations = () => [];\n",
+      resources: "export const resourceFromAttributes = (a) => a;\n",
+      "semantic-conventions": "export const ATTR_SERVICE_NAME = 'service.name';\n",
+    };
+    for (const [name, code] of Object.entries(stubs)) {
+      const pkg = join(dir, "node_modules", "@opentelemetry", name);
+      mkdirSync(pkg, { recursive: true });
+      writeFileSync(
+        join(pkg, "package.json"),
+        JSON.stringify({ name: `@opentelemetry/${name}`, type: "module", main: "index.js" }),
+      );
+      writeFileSync(join(pkg, "index.js"), code);
+      writeFileSync(join(pkg, "hook.mjs"), "export {};\n");
+    }
+    mkdirSync(join(dir, ".otel-out"));
+    writeFileSync(
+      join(dir, ".otel-out", "spans.jsonl"),
+      JSON.stringify({ attributes: { "error.type": "Error" }, events: [{ name: "exception" }] }) + "\n",
+    );
+
+    const result = await runLoop({ dir, service: "stale" });
+    expect(result.steps.find((s) => s.step === "emit")?.status).toBe("ok");
+    expect(result.steps.find((s) => s.step === "assert-captured")?.status).toBe("failed");
+    expect(result.ok).toBe(false);
+  }, 40000);
 
   it("throws a typed NOT_FOUND on a missing target dir (not a crash — PLAN §9)", async () => {
     await expect(runLoop({ dir: "/nonexistent/canary-loop-xyz" })).rejects.toMatchObject({

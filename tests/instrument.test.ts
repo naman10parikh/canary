@@ -72,6 +72,17 @@ describe("OTel instrument generator (B6, the acceptance path)", () => {
     }
   });
 
+  it("reports the real sink path when --otlp is an absolute file path", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "canary-instr-abs-"));
+    const sink = join(dir, "elsewhere");
+    try {
+      const r = await instrumentService({ dir, otlp: `file://${sink}` });
+      expect(r.exporter).toEqual({ kind: "file", path: join(sink, "spans.jsonl") });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("throws NOT_FOUND when the target dir does not exist", async () => {
     await expect(
       instrumentService({ dir: "/tmp/canary-nope-" + Date.now() }),

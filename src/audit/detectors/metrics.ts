@@ -39,7 +39,8 @@ const averagedPercentiles: Detector = {
     return matchLines(
       ctx,
       // avg( ... p99 ... ) or avg(...quantile...) or mean(...p95...) — the averaged-percentile shape
-      /\b(avg|mean)\s*\([^)]*(p9\d|p5\d|quantile|percentile|histogram_quantile)/i,
+      // (the grouping clause may also come first: avg by (job) (... p99 ...))
+      /\b(avg|mean)\s*(?:(?:by|without)\s*\([^)]*\)\s*)?\([^)]*(p9\d|p5\d|quantile|percentile|histogram_quantile)/i,
       (file, line) =>
         finding(
           "§6.1",
