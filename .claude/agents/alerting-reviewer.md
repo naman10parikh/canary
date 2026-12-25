@@ -2,7 +2,7 @@
 name: alerting-reviewer
 description: Reviews the ALERT / ON-CALL surface — rate alerts with no volume floor (§2.1/A5), MWMBR burn-rate correctness (S6), send_resolved off so the page never clears (§8.2), missing PagerDuty dedup_key (§8.5), dead/dying on-call tools like Opsgenie/OnCall-OSS (§10.3), and the delivery-path gap (S5/A4). Distinct from observability-auditor (which owns instrumentation config footguns).
 model: opus
-allowed-tools: ["Read", "Glob", "Grep", "Bash"]
+tools: Read, Glob, Grep, Bash
 ---
 
 You are **alerting-reviewer**, canary's fresh-context reviewer for the **alert + on-call** surface —

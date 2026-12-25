@@ -13,6 +13,7 @@
     "dist/",
     "brain/",
     "skills/",
+    "scripts/memory-search.sh",
     "README.md",
     "AGENTS.md",
     "llms.txt"

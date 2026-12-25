@@ -195,10 +195,9 @@ products). Tiered by "read-only canary" vs "mutating canary."
 | `PAGERDUTY_USER_API_TOKEN`, `PAGERDUTY_ROUTING_KEY` | PagerDuty | page / ack / orchestrate |
 | `INCIDENT_IO_API_KEY` | incident.io | declare/manage incidents |
 
-**Already present in canary's `.mcp.json` (reuse, don't re-add):** `github`
-(`GITHUB_PERSONAL_ACCESS_TOKEN` — also what Seer needs for the repo integration), `context7`,
-`memory`, `obsidian`. The obs MCPs above (sentry/grafana/prometheus/pagerduty) are NEW entries to add
-to `.mcp.json` in Wave P.
+**Already registered (reuse, don't re-add):** `context7` in `.mcp.json`; `github`
+(`GITHUB_PERSONAL_ACCESS_TOKEN` — also what Seer needs for the repo integration), `memory`, `obsidian`,
+`sentry`, `grafana` and `prometheus` in `.mcp.dev.json`. The PagerDuty MCP above is not registered yet.
 
 ---
 

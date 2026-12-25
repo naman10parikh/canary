@@ -1,6 +1,6 @@
 # wikimem
 .wikimem-cache/
-node_modules/
+node_modules
 
 # canary CLI build artifacts (CP123 Wave B — never commit; built via `pnpm build`)
 dist/

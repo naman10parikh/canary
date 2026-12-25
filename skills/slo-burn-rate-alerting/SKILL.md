@@ -18,7 +18,7 @@ noisy static-threshold ruleset with burn-rate alerting (the senior fix for alert
 ## Steps
 
 1. **Run the generator — do NOT hand-write the rules (S6 footgun).** `canary slo --service <name>
-   --target <99.9> --out <dir> --json`. canary generates via **Sloth** (static YAML an agent commits),
+   --target <99.9> --out <dir> --json`. canary has its own generator, so Sloth is not needed (static YAML an agent commits),
    never by hand — practitioners get MWMBR subtly wrong (slo-generator Discussion #376).
 2. **SLI MUST be a ratio, never a raw quantile (the #1 S6 footgun).** The SLI is `good / total`
    (e.g. non-5xx requests / total). A raw `p99 > 300ms` **cannot** be expressed as an error budget —
@@ -41,7 +41,8 @@ noisy static-threshold ruleset with burn-rate alerting (the senior fix for alert
 
 - A `promtool`-valid ruleset in `<dir>`: recording rules (per-window error ratios) + the three MWMBR
   alert tiers (14.4× page / 6× page / 1× ticket), SLI expressed as `good/total`.
-- `canary slo` returns `{ rulesPath, promtoolValid: boolean }` under `--json`.
+- `canary slo` returns `{ rulesPath, promtoolValid: boolean | null }` under `--json`. `null` means promtool is not
+  installed, so nothing was checked.
 - A one-line rationale per tier (why fast→page, slow→ticket) and the stated error budget (`1 − SLO`).
 
 **Refuses:** a raw-quantile SLI; a single-window burn alert; any rate alert with no volume floor;

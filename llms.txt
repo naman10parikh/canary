@@ -47,7 +47,7 @@ canary's own MCP server ([src/mcp/server.ts](./src/mcp/server.ts), bin `canary-m
 - [release_health](./src/mcp/tools/index.ts): planned (needs Sentry credentials); returns a planned status today.
 - [detect_cardinality](./src/mcp/tools/index.ts): flag unbounded metric labels and emit the Collector strip config.
 - [explain_pitfall](./src/mcp/tools/index.ts): print one scenario, pitfall or opinion by ID.
-- [search_brain](./src/mcp/tools/index.ts): BM25 search over the six brain files.
+- [search_brain](./src/mcp/tools/index.ts): ranked keyword search over the brain files, plus `memory/` and `.claude/rules/` in a clone.
 
 ## CLI
 
