@@ -19,7 +19,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { resolve, dirname } from "node:path";
-import { logger } from "../lib/logger.js";
+import { logger, redactUrlCredentials } from "../lib/logger.js";
 
 /** The append-only run-log path, relative to the repo root (resolved at call time). */
 const RUNS_LOG_REL = "logs/runs.jsonl";
@@ -115,7 +115,7 @@ export async function withRunLog<T>(
       model,
       toolCalls: 1,
       outcome: "error",
-      summary: { error: err instanceof Error ? err.message : String(err) },
+      summary: { error: redactUrlCredentials(err instanceof Error ? err.message : String(err)) },
     });
     throw err;
   }

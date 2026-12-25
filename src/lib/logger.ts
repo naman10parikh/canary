@@ -56,6 +56,11 @@ function redact(value: unknown, depth = 0): unknown {
   return out;
 }
 
+/** Strip the login from any URL in `text` (https://user:key@host): key names cannot catch it. */
+export function redactUrlCredentials(text: string): string {
+  return text.replace(/:\/\/[^\s/?#"\\]+@/g, `://${REDACTED}@`);
+}
+
 function resolveThreshold(): LogLevel {
   const raw = (process.env.CANARY_LOG_LEVEL ?? "info").toLowerCase();
   if (raw === "debug" || raw === "info" || raw === "warn" || raw === "error") return raw;
@@ -89,7 +94,7 @@ export class Logger {
       ...(redact(this.base) as Fields),
       ...(fields ? (redact(fields) as Fields) : {}),
     };
-    process.stderr.write(`${JSON.stringify(line)}\n`);
+    process.stderr.write(`${redactUrlCredentials(JSON.stringify(line))}\n`);
   }
 
   debug(msg: string, fields?: Fields): void {

@@ -27,12 +27,27 @@ export interface AuditResult {
 /** Run the full audit over `dir`. */
 export function runAudit(dir: string): AuditResult {
   const root = resolve(dir);
-  const files = scanDir(root);
+  let truncated = false as boolean;
+  const files = scanDir(root, () => {
+    truncated = true;
+  });
   const ctx: AuditContext = { root, files };
 
   const findings: Finding[] = [];
   for (const detector of ALL_DETECTORS) {
     findings.push(...detector.detect(ctx));
+  }
+
+  // An incomplete scan must never read as "clean".
+  if (truncated) {
+    findings.push({
+      section: "scan",
+      pitfall: "scan-truncated",
+      file: ".",
+      line: 0,
+      severity: "warning",
+      message: `The scan stopped at its file limit after ${files.length} files, so some folders were not checked. Audit the subfolders one at a time.`,
+    });
   }
 
   findings.sort((a, b) => {

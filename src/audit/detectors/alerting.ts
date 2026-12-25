@@ -31,12 +31,16 @@ const rateWithoutFloor: Detector = {
         const isRateCompare =
           /(failure_rate|error_rate|errors?\s*\/\s*total|:ratio_rate)\s*[^\n]*[><]=?\s*0?\.\d+/i.test(
             text,
-          ) || /(failure_rate|error_rate)\b[^\n]*[><]=?\s*\d+\s*%/i.test(text);
+          ) || /(failure_rate|error_rate)\b[^\n]*[><]=?\s*\d+(?:\.\d+)?\s*%/i.test(text);
         if (!isRateCompare) continue;
 
-        // Look in a small window (this line ± 3) for a volume floor.
-        const windowStart = Math.max(0, i - 3);
-        const windowEnd = Math.min(file.lines.length, i + 4);
+        // Look in a small window (this line ± 3) for a volume floor, but never past the edge of
+        // this rule: a count in the next rule is not a floor for this one.
+        const ruleStart = /^\s*-\s+(?:alert|record|expr)\s*:/;
+        let windowStart = i;
+        while (windowStart > Math.max(0, i - 3) && !ruleStart.test(file.lines[windowStart] ?? "")) windowStart--;
+        let windowEnd = i + 1;
+        while (windowEnd < Math.min(file.lines.length, i + 4) && !ruleStart.test(file.lines[windowEnd] ?? "")) windowEnd++;
         const windowText = file.lines.slice(windowStart, windowEnd).join("\n");
         const hasFloor =
           // a floor is a whole number: `> 0.05` / `> 5%` is the rate threshold itself, not a floor

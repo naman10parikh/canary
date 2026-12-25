@@ -213,6 +213,7 @@ export function registerCanaryTools(server: McpServer): void {
             line: f.line,
             belongsOn: f.belongsOn,
           })),
+          truncated: result.truncated,
           collectorConfig: result.collectorConfig,
         };
       }),
