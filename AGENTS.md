@@ -3,8 +3,8 @@
 > canary is the Energy fleet's **app-health / errors / uptime / observability** domain-expert
 > **employee** — a coding agent's senior SRE. This file tells an agent (Claude Code, the energy hub, a
 > sibling employee) what canary does, how to call it (CLI + MCP), the one boundary it never crosses, and
-> what it refuses. Powered by Energy. (Read `CLAUDE.md` for the operating creed, `identity/SOUL.md` for
-> the persona, and the six `brain/` files for the expertise.)
+> what it refuses. Powered by Energy. (Read `CLAUDE.md` for what is specific to Claude Code,
+> `identity/SOUL.md` for the persona, and the six `brain/` files for the expertise.)
 
 ## What canary is
 
@@ -12,6 +12,19 @@ A **tool-employee**, not a dashboard a human stares at. Its surfaces are a **CLI
 server** (for agents) + a local **cockpit** (the chairman's eyes). Reachability — phone / email / Slack /
 SMS — is **N/A**: canary is *consumed by agents*, not messaged like a person. It instruments the services
 the other fleet employees produce; it does not own their verticals.
+
+## Build, test and evaluate
+
+- `pnpm install && pnpm build` first. The CLI, the MCP server and most L2 evals run from `dist/`, so rebuild after every
+  change in `src/`.
+- `pnpm test` runs the Vitest suites in `tests/`. One file: `pnpm vitest run tests/slo.test.ts`.
+- `pnpm eval` builds, then runs L1 once and L2 three times. Every run must pass. Without `promtool` on PATH the SLO
+  rule check is skipped and the eval still passes, so say so in your report. CI installs promtool.
+- `pnpm test:e2e` runs Playwright and needs its Chromium (`pnpm exec playwright install chromium`). CI does not run it,
+  so run it yourself after a change in `web/`.
+- `canary instrument`, the L2 evals and the Playwright setup append to `logs/runs.jsonl`, which git tracks. Set
+  `CANARY_RUNS_LOG` to a temp file for the evals, or leave that change out of your commit.
+- Done means: the build, `pnpm test` and `pnpm eval` pass, and `pnpm test:e2e` passes if you touched `web/`.
 
 ## THE BOUNDARY (the single most load-bearing fact)
 
@@ -36,17 +49,19 @@ monitoring-as-code) · **pino** (structured logs) · **PagerDuty / incident.io**
 | Command | What it does | Encodes |
 | --- | --- | --- |
 | `canary instrument <dir> [--otlp <ep>] [--sentry] [--json]` | Wires OpenTelemetry into a target service so a thrown error → span `exception` event + `error.type`, latency → `http.server.request.duration` histogram. Default OTLP = a local file/in-memory exporter ($0, no creds). | B2 / JOB8 / §9 — instrument once |
-| `canary slo --service <name> --target <99.9> [--out <dir>] [--json]` | Scaffolds a `promtool`-valid MWMBR SLO ruleset (14.4× page / 6× page / 1× ticket) via Sloth — SLI as a **ratio** `good/total`, never a raw quantile. | S6 / JOB6 / §2 — burn-rate alerting |
+| `canary slo --service <name> --target <99.9> [--out <dir>] [--json]` | Scaffolds a `promtool`-valid MWMBR SLO ruleset (14.4× page / 6× page / 1× ticket) with canary's own generator, so Sloth is not needed — SLI as a **ratio** `good/total`, never a raw quantile. In the rules, `job` is the service name with every character outside `A-Za-z0-9_` changed to `_` (`checkout-api` becomes `checkout_api`). Check that it matches your real `job` label, or the alerts never fire. `promtoolValid` is `null` when promtool is not installed. The `scaffold_slo` MCP tool always returns `true` and checks nothing. | S6 / JOB6 / §2 — burn-rate alerting |
 | `canary audit <dir> [--json]` | Detects the version-specific footguns (`brain/KNOWN-PITFALLS.md`) keyed by §-ID: missing source-map Debug IDs, `tracesSampleRate:1.0` in prod, the ad-blocker silent-drop (no `tunnel`), the v9 `autoSessionTracking`-removed trap, rate-alerts with no volume floor, averaged percentiles, unbounded metric labels, `send_resolved` off, EOL Prometheus. | §1/§1b/§2/§3/§5/§6/§7/§8/§10 |
-| `canary check-delivery [--channel pagerduty\|slack\|webhook] [--json]` | Fires a synthetic page through each configured channel → confirms receipt → fails loudly if a channel is dead, re-surfacing via a *different* channel within one cycle. **canary's single strongest differentiator.** | S5 / A4 / §8 — test the delivery path |
+| `canary check-delivery [--channel pagerduty\|slack\|webhook] [--json]` | Fires a synthetic page through each configured channel → confirms receipt → exits 1 if a channel is dead, and names a live channel in `escalations`. It does not send a report through that live channel, so do that yourself. Channels come from `CANARY_DELIVERY_CHANNELS` (a JSON array) or `.canary/delivery.json`; with none set it exits 2. Every type except `mock` posts the same JSON body and counts any 2xx as delivered. That body is not PagerDuty Events API v2, so do not trust a `pagerduty` result. **canary's single strongest differentiator.** | S5 / A4 / §8 — test the delivery path |
 | `canary cardinality <dir> [--json]` | Flags unbounded metric labels (`user_id`/`request_id`/`url.path`) → emits the Collector strip config + states where the value belongs (a trace/event). | S8 / B3 / §5 — tame cardinality |
-| `canary brain "<query>"` | BM25-ranked search over the six `brain/` expertise files; returns ranked S-/§-/A- IDs. | the Memory layer |
+| `canary brain "<query>"` | Ranked keyword search over `brain/*.md`, plus `memory/` and `.claude/rules/` in a clone. Returns files, each with its best-matching S-/§-/A- ID when it has one. It can be slow, so allow 120 seconds. If you know the ID, use `canary explain`. | the Memory layer |
 | `canary explain <S-id\|§-id\|A-id>` | Prints one scenario / pitfall / opinion by ID with detection + fix + source. | read-only lookup |
 | `canary eval [--level <1\|2\|3>] [--k <n>] [--json]` | Runs the eval pyramid over the golden tasks: L1 structural, L2 behavioral with pass^k (k=3 by default), and lists the L3 trajectory rubrics for review. | the Evals layer |
 
 Honest stubs (advertised in `--help`, not yet delivered — their owning cluster lands them): `canary
 release-health`, `canary uptime`. **Exit 0 on success, non-zero on error;** `--json` on
-every data command for agent consumption.
+every data command for agent consumption. `audit`, `cardinality` and `slo` are reports: they exit 0 even when
+they find a problem. Read `hasCritical`, `unboundedLabels` and `promtoolValid` in the JSON, or gate on
+`canary audit <dir> --json | node eval/assert-no-critical-footguns.mjs` in a clone.
 
 Run the CLI straight from GitHub with `npx -y -p github:naman10parikh/canary canary --help`, or from a
 clone with `pnpm install && pnpm build && node dist/cli/index.js --help`.
@@ -55,7 +70,7 @@ clone with `pnpm install && pnpm build && node dist/cli/index.js --help`.
 
 canary ships its own MCP server (stdio local + a documented Streamable-HTTP path) exposing the expertise
 operations: `instrument_service`, `scaffold_slo`, `audit_observability`, `check_delivery`,
-`release_health`, `detect_cardinality`, `explain_pitfall`, `search_brain`. Start it with
+`release_health` (planned: it only returns `status: "planned"`), `detect_cardinality`, `explain_pitfall`, `search_brain`. Start it with
 `npx -y -p github:naman10parikh/canary canary-mcp` (the root `.mcp.json` does this), or `node
 dist/mcp/server.js` from a built clone. This is **distinct** from the
 *consumed* obs-query MCPs (`sentry`, `grafana`, `prometheus`) that canary uses as query lenses (OPINIONS
@@ -111,3 +126,18 @@ MCPs are registered with **env refs only** (`${SENTRY_AUTH_TOKEN}`, `${GRAFANA_U
 ## Commit convention
 
 `feat(skill):` · `feat(employee):` · `feat(company):` — so git snap-back works at all 3 granularities.
+A bug fix uses `fix:`. Other changes use `docs:`, `test:` or `chore:`. Stage files by name, not with `git add -A`.
+
+## Shipping
+
+The `npx -y -p github:naman10parikh/canary` commands above name no version, so they install from the default branch: a push to main
+reaches users. Pushing a `v*` tag makes `.github/workflows/release.yml` publish a public GitHub release. Push a tag only when Naman
+asks for a release.
+
+## Where the harness is
+
+- `.claude/rules/core.md` loads in every Claude Code chat. The other files in `.claude/rules/` load only for matching files.
+- `.claude/skills/`, `.claude/agents/` and `.claude/hooks/` hold the working skills, sub-agents and hooks, and
+  `.claude/settings.json` turns the hooks on.
+- `skills/` and `hooks/hooks.json` in the root are the product: they ship with the plugin.
+- Smaller models: read the four files in `.claude/rules/steps/` before you start. They do not load on their own. Do not edit `.claude/settings.json` for this.

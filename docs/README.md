@@ -75,11 +75,15 @@ pnpm eval
 pnpm test:e2e
 ```
 
+These all run inside the clone, so they cannot see a file that the installed package leaves out.
+If you change `files` in `package.json`, or add a file that a command reads, also run `npm pack --dry-run`.
+The list must include `dist/`, `brain/` and `scripts/memory-search.sh`.
+
 ## Questions
 
 **Does it need an API key or cost money?**
 No key is needed for `instrument`, `slo`, `audit`, `cardinality`, `brain`, `explain`, `eval` or the MCP server.
-`check-delivery` uses a free in-process `mock` channel by default. A `webhook` channel posts to the URL you configure.
+`check-delivery` has no default channel. It exits with code 2 until you set `CANARY_DELIVERY_CHANNELS` or `.canary/delivery.json`. A `mock` channel there is free and runs in-process. A `webhook` channel posts to the URL you configure.
 `pnpm acceptance` boots the sample service inside an E2B sandbox and needs `E2B_API_KEY`, on your own E2B account.
 
 **Does any data leave the machine?**
@@ -94,13 +98,15 @@ The nightly loop asks npm for the latest package versions, and the cockpit in [w
 [.github/workflows/rsi.yml](../.github/workflows/rsi.yml) runs `node workflows/rsi.workflow.js --deterministic` every day at 09:00 UTC.
 The loop checks pinned npm packages for newer versions with `npm view`.
 It also checks that the brain still warns about tools that were shut down or archived.
-It runs `canary eval`, writes a proposal under `.rsi/`, and CI uploads it for a person to review.
+It runs `canary eval --level 1`, not the level 2 behavior suite, writes a proposal under `.rsi/`, and CI uploads it for a person to review.
 The loop never commits. It then runs [scripts/dogfood-checkin.mjs](../scripts/dogfood-checkin.mjs) to prove the scheduled run happened.
 
 **How do I run its tests or evals?**
 `pnpm test` runs the Vitest suites in [tests/](../tests/).
 `pnpm eval` builds Canary and runs `canary eval`. It runs the level 1 and level 2 suites, and repeats level 2 three times by default.
 `canary eval --level 3` lists the plan rubrics in [eval/L3/](../eval/L3/), which a reviewer grades.
+To grade one, give only its task and SETUP sections to a fresh agent session, and keep the rubric out of that session. Then have a different reviewer mark each numbered rubric point pass or fail.
+To see whether the instructions help, repeat it at least three times with `CLAUDE.md` and three times without, and compare the marks.
 `pnpm test:e2e` runs the Playwright tests for the command line and the cockpit.
 
 **What does it not do?**

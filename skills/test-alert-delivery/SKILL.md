@@ -25,9 +25,11 @@ request, after adding or changing a notification channel, or when designing on-c
    delivered).
 2. **Detect dead channels and route AROUND them (the S5 verify).** When a channel is dead, the synthetic
    page MUST surface via a **different** alive channel within one cycle — you cannot announce "the pager
-   is down" *through the pager*. canary's `escalations` array records `{ deadChannel, viaChannel }`.
+   is down" *through the pager*. canary's `escalations` array names the pair
+   `{ deadChannel, viaChannel }` but does not send that message. Send it yourself through `viaChannel`.
 3. **Set `dedup_key` on PagerDuty (§8.5).** Always send Events API v2 with a `dedup_key` — without it a
-   flapping condition becomes a 200-alert storm. canary's synthetic page carries one.
+   flapping condition becomes a 200-alert storm. canary's synthetic page carries one, but it has
+   no `routing_key` or `payload`, so it is not a valid Events API v2 event. Do not use it to prove PagerDuty works.
 4. **Set `send_resolved: true` where you want a clear (§8.2, Alertmanager #226 OPEN).** Otherwise the
    page fires but never clears and on-call stays anxious on a dead incident. Verify resolves actually
    arrive — not just that they're configured.

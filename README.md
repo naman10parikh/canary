@@ -106,7 +106,7 @@ node dist/cli/index.js audit eval/fixtures/broken-service
 # Write SLO burn-rate alert rules for a 99.9% target (checked with promtool when it is installed)
 node dist/cli/index.js slo --service checkout --target 99.9 --out ./slo
 
-# Prove pages arrive: the webhook has no URL, so it is dead and canary reports it through the backup
+# Prove pages arrive: the webhook has no URL, so it is dead and canary names the backup to report it through
 CANARY_DELIVERY_CHANNELS='[{"name":"pager","type":"webhook"},{"name":"backup","type":"mock"}]' \
   node dist/cli/index.js check-delivery
 
@@ -131,10 +131,10 @@ from GitHub.
 - **Catch footguns before they ship.** `canary audit` and `canary cardinality` find the mistakes listed
   in `brain/KNOWN-PITFALLS.md`, each with a section ID, a detection and a fix. The footgun gate hook
   blocks a commit that adds one.
-- **Prove the page arrives.** `canary check-delivery` fires a synthetic page through every channel and
-  reports a dead channel through a different, live one.
+- **Prove the page arrives.** `canary check-delivery` fires a synthetic page through every channel,
+  exits with an error if one is dead, and names a live channel to report it through.
 - **Know why.** The six files in `brain/` hold the expertise: 18 battle-tested scenarios, version-specific
-  pitfalls, the tool matrix and the opinions. `canary brain "<query>"` searches them with BM25, and
+  pitfalls, the tool matrix and the opinions. `canary brain "<query>"` ranks them by keyword matches, and
   `canary explain <id>` prints one entry.
 - **Stay in its lane.** canary reads latency and errors off a GenAI span and stops at `gen_ai.usage.*`.
   Token spend belongs to agentmoney.
