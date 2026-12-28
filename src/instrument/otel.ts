@@ -24,6 +24,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { CanaryError } from "../lib/cli-result.js";
+import { redactUrlCredentials } from "../lib/logger.js";
 
 /** Where a span stream is exported. */
 export type OtlpTarget =
@@ -244,7 +245,8 @@ export async function instrumentService(opts: {
   const exporter =
     target.kind === "file"
       ? ({ kind: "file", path: resolve(dir, target.dir, "spans.jsonl") } as const)
-      : ({ kind: "otlp", endpoint: target.endpoint } as const);
+      : // the result is printed and often saved by CI: only the bootstrap needs the key
+        ({ kind: "otlp", endpoint: redactUrlCredentials(target.endpoint) } as const);
 
   return {
     dir,
