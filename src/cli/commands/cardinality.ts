@@ -14,10 +14,15 @@ import { logger } from "../../lib/logger.js";
 function renderHuman(r: CardinalityResult): string {
   const limitNote =
     "  ! the scan stopped at its file limit, so some folders were not checked. Scan the subfolders one at a time.";
+  const unreadNote = `  ! could not read ${r.unread.length} file(s) or folder(s), or they are over 2 MB: ${r.unread.slice(0, 5).join(", ")}`;
   if (r.unboundedLabels.length === 0) {
     if (r.truncated) {
       return `canary cardinality → ${r.dir}\n  no unbounded metric labels in the files scanned.\n${limitNote}`;
     }
+    if (r.unread.length > 0) {
+      return `canary cardinality → ${r.dir}\n  no unbounded metric labels in the files scanned.\n${unreadNote}`;
+    }
+    if (r.filesRead === 0) return `canary cardinality → ${r.dir}\n  nothing checked: no file here that canary can read.`;
     return `canary cardinality → ${r.dir}\n  clean — no unbounded metric labels found.`;
   }
   const lines = [`canary cardinality → ${r.dir}`, `  ${r.unboundedLabels.length} unbounded label(s):`];
@@ -25,6 +30,7 @@ function renderHuman(r: CardinalityResult): string {
     lines.push(`  ✗ '${f.label}'  ${f.file}:${f.line}  → belongs on a ${f.belongsOn}`);
   }
   if (r.truncated) lines.push(limitNote);
+  if (r.unread.length > 0) lines.push(unreadNote);
   lines.push("", "  Collector config to strip them:", r.collectorConfig);
   return lines.join("\n");
 }

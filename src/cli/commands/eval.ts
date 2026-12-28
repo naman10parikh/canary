@@ -104,7 +104,7 @@ export function registerEval(program: Command): void {
         const root = repoRoot();
         const level = (flags.level ?? "all") as EvalRunResult["level"];
         const k = Math.max(1, Number(flags.k ?? "3") || 3);
-        const log = logger.child({ cmd: "eval", level, k });
+        const log = logger.child({ cmd: "eval", evalLevel: level, k });
         const quiet = Boolean(flags.json);
         const runs: { label: string; passed: boolean }[] = [];
         const l3Tasks = listL3(root);

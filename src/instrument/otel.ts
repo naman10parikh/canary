@@ -58,13 +58,23 @@ export function parseOtlpTarget(raw: string | undefined): OtlpTarget {
   }
   if (raw.startsWith("http://") || raw.startsWith("https://")) {
     // the exporter block appends /v1/traces, so a full traces URL is cut back to its base.
-    return { kind: "otlp", endpoint: raw.replace(/\/v1\/traces\/?$/, "") };
+    return { kind: "otlp", endpoint: raw.replace(/\/v1\/traces\/?(?=$|\?)/, "") };
   }
   throw new CanaryError(
     "BAD_INPUT",
-    `--otlp must be a file:// path or an http(s):// endpoint, got: ${raw}`,
-    { otlp: raw },
+    `--otlp must be a file:// path or an http(s):// endpoint, got: ${showAddress(raw)}`,
+    { otlp: showAddress(raw) },
   );
+}
+
+/** An `--otlp` value that is safe to print. It is one address, so a space or a lone `key@` is part of the key. */
+function showAddress(raw: string): string {
+  return redactUrlCredentials(raw.replace(/\s/g, "%20").replace(/^[^:?]*@/, "[REDACTED]@"));
+}
+
+/** The address for one signal: its path goes before any `?api_key=...`, which must stay as it is. */
+function signalUrl(endpoint: string, path: string): string {
+  return endpoint.replace(/\/?(?=\?|$)/, () => path);
 }
 
 const BOOTSTRAP_FILENAME = "canary-otel.mjs";
@@ -193,12 +203,12 @@ const canarySpanProcessor = {
 
 /** The real-OTLP exporter block (additive; the file sink remains the merge gate). */
 function renderOtlpExporterBlock(endpoint: string): string {
-  const safeEndpoint = JSON.stringify(endpoint.replace(/\/$/, "") + "/v1/traces");
+  const safeEndpoint = JSON.stringify(signalUrl(endpoint, "/v1/traces"));
   return `import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 
 // NodeSDK exports metrics by itself: send them to the same endpoint unless the env names one.
-if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT) process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT ||= ${JSON.stringify(endpoint.replace(/\/$/, "") + "/v1/metrics")};
+if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT) process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT ||= ${JSON.stringify(signalUrl(endpoint, "/v1/metrics"))};
 // Emit real OTLP spans over HTTP to the configured endpoint. The local file sink is the
 // merge-gate path; this is the additive "ship to a backend" path.
 const canarySpanProcessor = new BatchSpanProcessor(
@@ -246,7 +256,7 @@ export async function instrumentService(opts: {
     target.kind === "file"
       ? ({ kind: "file", path: resolve(dir, target.dir, "spans.jsonl") } as const)
       : // the result is printed and often saved by CI: only the bootstrap needs the key
-        ({ kind: "otlp", endpoint: redactUrlCredentials(target.endpoint) } as const);
+        ({ kind: "otlp", endpoint: showAddress(target.endpoint) } as const);
 
   return {
     dir,

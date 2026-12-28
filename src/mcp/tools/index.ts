@@ -84,7 +84,7 @@ export function registerCanaryTools(server: McpServer): void {
     {
       title: "Scaffold an MWMBR SLO ruleset",
       description:
-        "Generate the MWMBR recording + alert rules (14.4× page / 6× page / 1× ticket) for a service + availability target. SLI is a ratio (good/total), never a raw quantile. Returns promtool-valid Prometheus rules YAML.",
+        "Generate the MWMBR recording + alert rules (14.4× page / 6× page / 1× ticket) for a service + availability target. SLI is a ratio (good/total), never a raw quantile. Returns Prometheus rules YAML; promtoolValid is null, because this tool does not run promtool.",
       inputSchema: {
         service: z.string().describe("the service the SLO covers"),
         target: z.number().describe("availability target as a percentage, e.g. 99.9"),
@@ -103,9 +103,8 @@ export function registerCanaryTools(server: McpServer): void {
           recordingRules: gen.recordingRules,
           alertRules: gen.alertRules,
           yaml: gen.yaml,
-          // promtoolValid is asserted by `canary slo` / the acceptance CI; the generator
-          // guarantees the shape that promtool accepts (ratio SLI, three tiers).
-          promtoolValid: true,
+          // null = not checked, as in `canary slo` without promtool: this tool never runs it.
+          promtoolValid: null,
         };
       }),
   );
@@ -214,6 +213,8 @@ export function registerCanaryTools(server: McpServer): void {
             belongsOn: f.belongsOn,
           })),
           truncated: result.truncated,
+          filesRead: result.filesRead,
+          unread: result.unread,
           collectorConfig: result.collectorConfig,
         };
       }),
