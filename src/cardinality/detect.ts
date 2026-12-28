@@ -22,6 +22,9 @@ const TRACE_ID_AS_LABEL =
 /** The label list of a metric declaration, `labelNames: ['a', 'b']`: it may run over several lines. */
 const LABEL_LIST = /labelnames\s*:\s*\[([^\]]*)/gi;
 
+/** The label object of a metric call, `.add(1, { a: x })`: it may run over several lines too. */
+const LABEL_OBJECT = /\.(?:add|record|inc|observe|labels|set|startTimer)\([^(){}]{0,200}\{[^{}]*\}/g;
+
 /** Label-name fragments whose value space is unbounded → must not be a metric dimension. */
 const UNBOUNDED_LABELS = [
   "user_id",
@@ -70,6 +73,10 @@ export interface CardinalityResult {
   unboundedLabels: CardinalityFinding[];
   /** true if the scan hit its file limit and left folders unread. */
   truncated: boolean;
+  /** how many files the scan read. */
+  filesRead: number;
+  /** files and folders that could not be read, or are over 2 MB: a clean result does not cover them. */
+  unread: string[];
   /** a single combined Collector config stripping all offenders (convenience). */
   collectorConfig: string;
 }
@@ -81,12 +88,13 @@ export interface CardinalityResult {
  *   - `.labels({ user_id: ... })` / `attributes: { 'user.id': ... }` on a counter/histogram
  *   - a PromQL `by (user_id)` / `{user_id="..."}` selector on a metric
  * To cut false positives we require the line to also look metric-related OR the label to
- * be inside an explicit label list (`declared`: then `line` is only that list).
+ * be inside an explicit label list (`declared`: then `line` is only that list). `named` is the line without the
+ * names of its metrics: only there does a word count as a label.
  */
-function lineFlagsLabel(line: string, label: string, declared: boolean): boolean {
-  const l = line.toLowerCase();
+function lineFlagsLabel(line: string, named: string, label: string, declared: boolean): boolean {
+  const l = named.toLowerCase();
   const lab = label.toLowerCase();
-  if (lab === "ip" ? !IP_LABEL.test(line) : !l.includes(lab)) return false;
+  if (lab === "ip" ? !IP_LABEL.test(named) : !l.includes(lab)) return false;
   // `user.id` is an attribute name only when quoted; bare, it is a JS property read
   if (lab.endsWith(".id") && !l.includes(`'${lab}'`) && !l.includes(`"${lab}"`)) return false;
   if (declared) return true;
@@ -107,7 +115,8 @@ function lineFlagsLabel(line: string, label: string, declared: boolean): boolean
 /**
  * The labels that hold `label`, whole and in their own case (`customer_email`, `userId`): a Collector key matches a
  * whole name, letter for letter. They stand in the declared list, or in `{ a: x, b }`, `{a="x"}` and `by (a, b)`.
- * If none stands there (`{ route: req.path }`), the word itself is the best guess.
+ * If the word is only in a value (`{ route: req.path }`), the label is that value's key. If there is no key either
+ * (`.labels(req.path)`), the word itself is the best guess.
  */
 function labelsAsWritten(line: string, label: string, declared: boolean): string[] {
   const name = label.replace(/\./g, "\\.");
@@ -117,16 +126,33 @@ function labelsAsWritten(line: string, label: string, declared: boolean): string
   const whole = line.match(new RegExp(declared ? quoted : `${quoted}|${bare}`, "gi")) ?? [];
   const placed = label === "ip" ? whole.filter((n) => IP_LABEL.test(n)) : whole;
   if (placed.length > 0) return placed;
+  const inValue = new RegExp(`[{,]\\s*["'\`]?([\\w.-]+)["'\`]?\\s*:\\s*[^,{}"'\`]*(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, "gi");
+  const keys = [...line.matchAll(inValue)].map((m) => m[1] ?? "");
+  if (keys.length > 0) return keys;
   const found: string[] = line.match(new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, "gi")) ?? [];
   return [found.includes(label) ? label : (found[0] ?? label)];
 }
 
-/** Put each label list on its first line, without its comments. Every other line keeps its number. */
+/** Put each label list and label object on its first line, without its comments. Every other line keeps its number. */
 function joinLabelLists(content: string): string {
-  return content.replace(LABEL_LIST, (list) => {
+  const join = (list: string): string => {
     const lines = list.split("\n");
-    return lines.map((l) => l.replace(/\/\/.*|\/\*.*?\*\//g, "")).join(" ") + "\n".repeat(lines.length - 1);
-  });
+    if (lines.length === 1) return list;
+    // the `//` in 'http://...' opens no comment
+    return lines.map((l) => l.replace(/(?<!:)\/\/.*|\/\*.*?\*\//g, "")).join(" ") + "\n".repeat(lines.length - 1);
+  };
+  return content.replace(LABEL_LIST, join).replace(LABEL_OBJECT, join);
+}
+
+/** Every line without the names and the help texts of its metrics: a word in `emails_sent_total` is not a label. */
+function withoutMetricNames(line: string): string {
+  return line
+    .replace(/((?:counter|gauge|histogram|summary)\w*\(\s*(?:\{\s*name\s*:\s*)?)(["'`])[^"'`]*\2/gi, "$1''")
+    .replace(/\b(help|description|documentation)(["']?\s*:\s*)(["'`])(?:(?!\3).)*\3/gi, "$1$2''")
+    .replace(/\b(const|let|var)\s+[\w$]+(?=\s*=)/g, "$1 metric")
+    .replace(/(?<![\w$.])[\w$.]+(?=\.(?:inc|add|observe|record|labels|set|startTimer)\()/g, "metric")
+    .replace(/(?<![\w:])[\w:]+(?=\s*\[\d|\{\s*[a-z_][\w.]*\s*(?:=~|!~|!=|=)\s*\\?["'])/gi, "metric")
+    .replace(/(?<![\w:])[\w:]+_(?:total|count|sum|bucket|seconds|bytes)(?![\w:])/gi, "metric");
 }
 
 function collectorSnippetFor(labels: string[]): string {
@@ -145,10 +171,11 @@ ${keys.length > 0 ? keys.replace(/^        - /gm, "      - key: ").replace(/$/gm
 function* iterLines(
   root: string,
   onLimit: () => void,
+  onUnread: (rel: string) => void,
 ): Generator<{ rel: string; line: number; text: string }> {
   const stack = [root];
   const skip = new Set(["node_modules", ".git", "dist", "build", ".next", ".otel-out"]);
-  const exts = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".yml", ".yaml", ".promql", ".rules", ".json"]);
+  const exts = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".yml", ".yaml", ".promql", ".rules", ".json"]);
   let fileCount = 0;
   while (stack.length > 0 && fileCount < 5000) {
     const dir = stack.pop();
@@ -157,6 +184,7 @@ function* iterLines(
     try {
       entries = readdirSync(dir);
     } catch {
+      onUnread(relative(root, dir) || ".");
       continue;
     }
     for (const entry of entries) {
@@ -172,12 +200,16 @@ function* iterLines(
         continue;
       }
       const dot = entry.lastIndexOf(".");
-      if (dot < 0 || !exts.has(entry.slice(dot).toLowerCase())) continue;
-      if (st.size > 2 * 1024 * 1024) continue;
+      if (!st.isFile() || dot < 0 || !exts.has(entry.slice(dot).toLowerCase())) continue;
+      if (st.size > 2 * 1024 * 1024) {
+        onUnread(relative(root, abs));
+        continue;
+      }
       let content: string;
       try {
         content = readFileSync(abs, "utf8");
       } catch {
+        onUnread(relative(root, abs));
         continue;
       }
       fileCount++;
@@ -216,14 +248,18 @@ export function detectCardinality(dir: string): CardinalityResult {
   const onLimit = () => {
     truncated = true;
   };
-  for (const { rel, line, text } of iterLines(dir, onLimit)) {
+  const read = new Set<string>();
+  const unread: string[] = [];
+  for (const { rel, line, text } of iterLines(dir, onLimit, (path) => unread.push(path))) {
+    read.add(rel);
     // A declaration names its labels in the list: its `name` and `help` text are not labels.
     const lists = [...text.matchAll(LABEL_LIST)].map((m) => m[1]);
     const declared = lists.length > 0;
     const scope = declared ? lists.join() : text;
+    const named = declared ? scope : withoutMetricNames(text);
     for (const label of UNBOUNDED_LABELS) {
-      if (!lineFlagsLabel(scope, label, declared)) continue;
-      for (const written of labelsAsWritten(scope, label, declared)) {
+      if (!lineFlagsLabel(scope, named, label, declared)) continue;
+      for (const written of labelsAsWritten(named, label, declared)) {
         const dedupeKey = `${rel}:${line}:${normLabel(written)}`;
         if (seenAt.has(dedupeKey)) continue;
         seenAt.add(dedupeKey);
@@ -243,6 +279,8 @@ export function detectCardinality(dir: string): CardinalityResult {
     dir,
     unboundedLabels: findings,
     truncated,
+    filesRead: read.size,
+    unread,
     collectorConfig: collectorSnippetFor([...seenLabels]),
   };
 }

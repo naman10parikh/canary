@@ -59,13 +59,17 @@ function redact(value: unknown, depth = 0): unknown {
 /**
  * Hide the keys in any address in `text`: key names cannot catch them. A key stands before the last `@`
  * (https://user:key@host, also with the scheme mistyped or left out) or after the first `?` (?api_key=key).
+ * In the path of a web address, a part of 20 or more characters with letters and digits is taken for a key.
  * It may itself hold `/`, `?` or `@`, so where the two overlap only the scheme stays.
  */
 export function redactUrlCredentials(text: string): string {
   return text
     .replace(/(?<!\S)([^\s:]*:\/\/)?[^\s?]*\?\S*@\S*/g, `$1${REDACTED}`)
     .replace(/(?<!\S)(?:([^\s:]*:\/\/)|[^\s:]*:)\S+@/g, `$1${REDACTED}@`)
-    .replace(/\?\S+/g, `?${REDACTED}`);
+    .replace(/\?\S+/g, `?${REDACTED}`)
+    .replace(/(?<!\S)https?:\/\/\S+/gi, (address) =>
+      address.replace(/(?<=[^/]\/)(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{20,}(?![\w.-])/gi, REDACTED),
+    );
 }
 
 function resolveThreshold(): LogLevel {

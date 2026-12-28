@@ -147,6 +147,11 @@ function renderYaml(
   return lines.join("\n") + "\n";
 }
 
+/** The service name as text in an annotation: no character that YAML refuses, and no `{{` that opens a template. */
+function plainName(service: string): string {
+  return service.replace(/\p{C}/gu, " ").replaceAll("{{", '{{"{{"}}');
+}
+
 function quote(v: string): string {
   // Quote scalars that could be misparsed (annotations have spaces/parens/colons).
   return JSON.stringify(v);
@@ -195,7 +200,7 @@ export function generateSloRules(input: SloGenInput): SloGenResult {
       expr,
       labels: { severity: tier.severity, job },
       annotations: {
-        summary: `${input.service} burning error budget at ${tier.factor}x (${tier.severity})`,
+        summary: `${plainName(input.service)} burning error budget at ${tier.factor}x (${tier.severity})`,
         description: `${tier.longWindow} AND ${tier.shortWindow} error-ratio both exceed ${threshold} (${tier.factor}x of the ${input.target}% SLO budget ${budget}).`,
         burn_rate: String(tier.factor),
       },

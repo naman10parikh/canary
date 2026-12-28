@@ -70,6 +70,12 @@ describe("canary MCP server — contract", () => {
     expect(payload.boundary).toContain("gen_ai.usage");
   });
 
+  it("scaffold_slo does not say that promtool found its rules valid, because it never runs it", async () => {
+    const res = await client.callTool({ name: "scaffold_slo", arguments: { service: "api", target: 99.9 } });
+    const payload = JSON.parse((res.content as { text: string }[])[0]!.text) as { promtoolValid: unknown };
+    expect(payload.promtoolValid).toBeNull();
+  });
+
   it("tools/call explain_pitfall S5 round-trips the brain section", async () => {
     const res = await client.callTool({
       name: "explain_pitfall",

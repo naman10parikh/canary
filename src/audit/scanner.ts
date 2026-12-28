@@ -27,6 +27,8 @@ const TEXT_EXTENSIONS = new Set([
   ".jsx",
   ".mjs",
   ".cjs",
+  ".mts",
+  ".cts",
   ".json",
   ".yml",
   ".yaml",
@@ -47,8 +49,11 @@ function hasTextExtension(name: string): boolean {
   return TEXT_EXTENSIONS.has(name.slice(dot).toLowerCase());
 }
 
-/** Recursively collect text files under `root`. `onLimit` runs if MAX_FILES left folders unread. */
-export function scanDir(root: string, onLimit?: () => void): ScannedFile[] {
+/**
+ * Recursively collect text files under `root`. `onLimit` runs if MAX_FILES left folders unread, and `onUnread` for
+ * each file or folder that could not be read or is too large.
+ */
+export function scanDir(root: string, onLimit?: () => void, onUnread?: (rel: string) => void): ScannedFile[] {
   let rootStat;
   try {
     rootStat = statSync(root);
@@ -69,6 +74,7 @@ export function scanDir(root: string, onLimit?: () => void): ScannedFile[] {
     try {
       entries = readdirSync(dir);
     } catch {
+      onUnread?.(relative(root, dir) || ".");
       continue; // unreadable dir — skip, don't crash
     }
     for (const entry of entries) {
@@ -83,12 +89,16 @@ export function scanDir(root: string, onLimit?: () => void): ScannedFile[] {
         if (!SKIP_DIRS.has(entry)) stack.push(abs);
         continue;
       }
-      if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
-      if (!hasTextExtension(entry)) continue;
+      if (!st.isFile() || !hasTextExtension(entry)) continue;
+      if (st.size > MAX_FILE_BYTES) {
+        onUnread?.(relative(root, abs));
+        continue;
+      }
       let content: string;
       try {
         content = readFileSync(abs, "utf8");
       } catch {
+        onUnread?.(relative(root, abs));
         continue;
       }
       out.push({

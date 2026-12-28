@@ -28,9 +28,11 @@ export interface AuditResult {
 export function runAudit(dir: string): AuditResult {
   const root = resolve(dir);
   let truncated = false as boolean;
-  const files = scanDir(root, () => {
+  const unread: string[] = [];
+  const onLimit = (): void => {
     truncated = true;
-  });
+  };
+  const files = scanDir(root, onLimit, (rel) => unread.push(rel));
   const ctx: AuditContext = { root, files };
 
   const findings: Finding[] = [];
@@ -47,6 +49,20 @@ export function runAudit(dir: string): AuditResult {
       line: 0,
       severity: "warning",
       message: `The scan stopped at its file limit after ${files.length} files, so some folders were not checked. Audit the subfolders one at a time.`,
+    });
+  }
+
+  if (unread.length > 0 || files.length === 0) {
+    findings.push({
+      section: "scan",
+      pitfall: "scan-not-read",
+      file: unread[0] ?? ".",
+      line: 0,
+      severity: "warning",
+      message:
+        unread.length > 0
+          ? `Not checked, because canary could not read them or they are over 2 MB: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`
+          : "Nothing was checked: there is no file here that canary can read.",
     });
   }
 

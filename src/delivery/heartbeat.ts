@@ -106,7 +106,7 @@ function parseChannels(raw: string, source: string): Channel[] {
     });
   }
   return parsed.map((c, i) => {
-    const obj = c as Record<string, unknown>;
+    const obj = (c ?? {}) as Record<string, unknown>;
     if (typeof obj.name !== "string" || typeof obj.type !== "string") {
       throw new CanaryError("BAD_INPUT", `channel[${i}] in ${source} needs name + type`, {
         source,
