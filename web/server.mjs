@@ -19,6 +19,7 @@
  *   - The brain query + explain ID flow to the CLI as an argv ARRAY via spawnSync (never a shell
  *     string) and the explain ID is validated against a strict S-/§-/A- regex first.
  *   - Bound to 127.0.0.1 only; no auth (the chairman's eyes only, D3).
+ *   - A request must name this computer in its Host, and /api answers only the cockpit's own page (403 to a website).
  *
  * Error contract: a typed JSON body {error} always; 400 bad input, 404 not found, 502 CLI failure,
  * 500 otherwise. The server boots even if dist/ is unbuilt — endpoints return an honest 502 telling
@@ -221,6 +222,18 @@ function serveStatic(req, res, pathname) {
   res.end(readFileSync(target));
 }
 
+/**
+ * May this request be answered? Its Host must name this computer: a website can point its own name at 127.0.0.1, and
+ * would then read everything. And /api, like every request that is not a plain read, answers only the cockpit's own
+ * page: a browser says in Origin and Sec-Fetch-Site who asks. Tools such as curl send neither, and still work.
+ */
+function isOwnRequest(req, pathname) {
+  const { host = "", origin, "sec-fetch-site": site } = req.headers;
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) return false;
+  if (["GET", "HEAD"].includes(req.method) && !pathname.startsWith("/api")) return true;
+  return [undefined, `http://${host}`].includes(origin) && [undefined, "same-origin", "none"].includes(site);
+}
+
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -229,12 +242,13 @@ function sendJson(res, status, body) {
 
 const server = createServer((req, res) => {
   try {
+    const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
+    const p = url.pathname;
+    if (!isOwnRequest(req, p)) throw new ApiError(403, "only the cockpit's own page on this computer may ask");
     // Read-only surface: only GET (+HEAD) is accepted (Q6 — no mutate-from-browser).
     if (req.method !== "GET" && req.method !== "HEAD") {
       throw new ApiError(405, "read-only cockpit — only GET is allowed (PLAN Q6)");
     }
-    const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
-    const p = url.pathname;
 
     if (p === "/api/health") return sendJson(res, 200, { ok: true, repo: "canary", cli: existsSync(CLI) });
     if (p === "/api/brain-files") return sendJson(res, 200, { files: BRAIN_FILES });
