@@ -45,6 +45,10 @@ describe("MWMBR SLO generator (S6)", () => {
     expect(() => generateSloRules({ service: "api", target: 0 })).toThrow(/0, 100/);
   });
 
+  it("quotes a service called null, which YAML would read as no label", () => {
+    expect(generateSloRules({ service: "null", target: 99.9 }).yaml).toContain('job: "null"');
+  });
+
   it("rejects an empty service name", () => {
     expect(() => generateSloRules({ service: "  ", target: 99.9 })).toThrow(CanaryError);
   });

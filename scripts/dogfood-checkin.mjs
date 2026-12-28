@@ -54,9 +54,9 @@ async function postIfConfigured() {
   } catch (err) {
     // The check-in itself failing is non-fatal to the loop (the PROVIDER pages on the missed
     // check-in); log it loudly and exit 0 so the loop's primary work is not red-blocked.
-    process.stdout.write(
-      JSON.stringify({ ...checkin, delivered: false, error: err instanceof Error ? err.message : String(err) }) + "\n",
-    );
+    // fetch quotes an address it cannot parse, and this one holds the monitor's key.
+    const error = (err instanceof Error ? err.message : String(err)).replaceAll(url, "[CANARY_HEARTBEAT_URL]");
+    process.stdout.write(JSON.stringify({ ...checkin, delivered: false, error }) + "\n");
   }
 }
 

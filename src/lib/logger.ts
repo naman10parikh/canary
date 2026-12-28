@@ -56,9 +56,16 @@ function redact(value: unknown, depth = 0): unknown {
   return out;
 }
 
-/** Strip the login from any URL in `text` (https://user:key@host): key names cannot catch it. */
+/**
+ * Hide the keys in any address in `text`: key names cannot catch them. A key stands before the last `@`
+ * (https://user:key@host, also with the scheme mistyped or left out) or after the first `?` (?api_key=key).
+ * It may itself hold `/`, `?` or `@`, so where the two overlap only the scheme stays.
+ */
 export function redactUrlCredentials(text: string): string {
-  return text.replace(/:\/\/[^\s/?#"\\]+@/g, `://${REDACTED}@`);
+  return text
+    .replace(/(?<!\S)([^\s:]*:\/\/)?[^\s?]*\?\S*@\S*/g, `$1${REDACTED}`)
+    .replace(/(?<!\S)(?:([^\s:]*:\/\/)|[^\s:]*:)\S+@/g, `$1${REDACTED}@`)
+    .replace(/\?\S+/g, `?${REDACTED}`);
 }
 
 function resolveThreshold(): LogLevel {
@@ -94,7 +101,10 @@ export class Logger {
       ...(redact(this.base) as Fields),
       ...(fields ? (redact(fields) as Fields) : {}),
     };
-    process.stderr.write(`${redactUrlCredentials(JSON.stringify(line))}\n`);
+    // Value by value, so a key that holds a quote is hidden whole and the line stays one JSON object.
+    const clean = (_key: string, value: unknown): unknown =>
+      typeof value === "string" ? redactUrlCredentials(value) : value;
+    process.stderr.write(`${JSON.stringify(line, clean)}\n`);
   }
 
   debug(msg: string, fields?: Fields): void {

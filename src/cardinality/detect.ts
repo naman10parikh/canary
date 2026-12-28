@@ -19,6 +19,9 @@ import { CanaryError } from "../lib/cli-result.js";
 const TRACE_ID_AS_LABEL =
   /(?:labelnames\s*:\s*\[[^\]]*|\.labels\(\s*\{[^}]*|\bby\s*\([^)]*)trace_?id/i;
 
+/** The label list of a metric declaration, `labelNames: ['a', 'b']`: it may run over several lines. */
+const LABEL_LIST = /labelnames\s*:\s*\[([^\]]*)/gi;
+
 /** Label-name fragments whose value space is unbounded → must not be a metric dimension. */
 const UNBOUNDED_LABELS = [
   "user_id",
@@ -78,14 +81,15 @@ export interface CardinalityResult {
  *   - `.labels({ user_id: ... })` / `attributes: { 'user.id': ... }` on a counter/histogram
  *   - a PromQL `by (user_id)` / `{user_id="..."}` selector on a metric
  * To cut false positives we require the line to also look metric-related OR the label to
- * be inside an explicit label list.
+ * be inside an explicit label list (`declared`: then `line` is only that list).
  */
-function lineFlagsLabel(line: string, label: string): boolean {
+function lineFlagsLabel(line: string, label: string, declared: boolean): boolean {
   const l = line.toLowerCase();
   const lab = label.toLowerCase();
   if (lab === "ip" ? !IP_LABEL.test(line) : !l.includes(lab)) return false;
   // `user.id` is an attribute name only when quoted; bare, it is a JS property read
   if (lab.endsWith(".id") && !l.includes(`'${lab}'`) && !l.includes(`"${lab}"`)) return false;
+  if (declared) return true;
   // explicit label-list / labelNames / by(...) / {label="..."} contexts
   const labelContext =
     /labelnames\s*:|labels?\s*[:(]|by\s*\(|(?:^|[\w:"'`])\{\s*[a-z_][\w.]*\s*(?:=~|!~|!=|=)\s*\\?["']|histogram|counter|gauge|metric|\.observe\(|\.inc\(|\.labels\(/i.test(
@@ -100,11 +104,29 @@ function lineFlagsLabel(line: string, label: string): boolean {
   return labelContext && !traceOrLogContext;
 }
 
-/** The label in the case the line uses (`userId`, not `userid`): Collector keys are case-sensitive. */
-function labelAsWritten(line: string, label: string): string {
+/**
+ * The labels that hold `label`, whole and in their own case (`customer_email`, `userId`): a Collector key matches a
+ * whole name, letter for letter. They stand in the declared list, or in `{ a: x, b }`, `{a="x"}` and `by (a, b)`.
+ * If none stands there (`{ route: req.path }`), the word itself is the best guess.
+ */
+function labelsAsWritten(line: string, label: string, declared: boolean): string[] {
   const name = label.replace(/\./g, "\\.");
+  const place = "(?<=(?:[{,]|\\bby\\s*\\(|labels?\\s*:)\\s*";
+  const quoted = `(?<=["'\`])${declared ? "" : `${place}["'\`])`}[\\w.-]*${name}[\\w.-]*(?=\\\\?["'\`])`;
+  const bare = `(?<!\\w)(?=\\w)${place})\\w*${name}\\w*(?=\\s*(?:[:,)}=!]|$))`;
+  const whole = line.match(new RegExp(declared ? quoted : `${quoted}|${bare}`, "gi")) ?? [];
+  const placed = label === "ip" ? whole.filter((n) => IP_LABEL.test(n)) : whole;
+  if (placed.length > 0) return placed;
   const found: string[] = line.match(new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, "gi")) ?? [];
-  return found.includes(label) ? label : (found[0] ?? label);
+  return [found.includes(label) ? label : (found[0] ?? label)];
+}
+
+/** Put each label list on its first line, without its comments. Every other line keeps its number. */
+function joinLabelLists(content: string): string {
+  return content.replace(LABEL_LIST, (list) => {
+    const lines = list.split("\n");
+    return lines.map((l) => l.replace(/\/\/.*|\/\*.*?\*\//g, "")).join(" ") + "\n".repeat(lines.length - 1);
+  });
 }
 
 function collectorSnippetFor(labels: string[]): string {
@@ -160,7 +182,7 @@ function* iterLines(
       }
       fileCount++;
       const rel = relative(root, abs);
-      const lines = content.split("\n");
+      const lines = joinLabelLists(content).split("\n");
       for (let i = 0; i < lines.length; i++) {
         yield { rel, line: i + 1, text: lines[i] ?? "" };
       }
@@ -195,12 +217,16 @@ export function detectCardinality(dir: string): CardinalityResult {
     truncated = true;
   };
   for (const { rel, line, text } of iterLines(dir, onLimit)) {
+    // A declaration names its labels in the list: its `name` and `help` text are not labels.
+    const lists = [...text.matchAll(LABEL_LIST)].map((m) => m[1]);
+    const declared = lists.length > 0;
+    const scope = declared ? lists.join() : text;
     for (const label of UNBOUNDED_LABELS) {
-      if (lineFlagsLabel(text, label)) {
-        const dedupeKey = `${rel}:${line}:${normLabel(label)}`;
+      if (!lineFlagsLabel(scope, label, declared)) continue;
+      for (const written of labelsAsWritten(scope, label, declared)) {
+        const dedupeKey = `${rel}:${line}:${normLabel(written)}`;
         if (seenAt.has(dedupeKey)) continue;
         seenAt.add(dedupeKey);
-        const written = labelAsWritten(text, label);
         findings.push({
           label: written,
           file: rel,

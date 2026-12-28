@@ -26,7 +26,7 @@ describe("the `ip` label (§5.1)", () => {
 
   it("still flags real ip labels", () => {
     for (const name of ["ip", "client_ip", "clientIp", "clientIP", "clientip", "ip_address"]) {
-      expect(labelsIn(`const h = new Histogram({ name: 'r', labelNames: ['${name}'] });`), name).toContain("ip");
+      expect(labelsIn(`const h = new Histogram({ name: 'r', labelNames: ['${name}'] });`)).toEqual([name]);
     }
   });
 });

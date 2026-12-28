@@ -82,7 +82,18 @@ function toBudget(target: number): number {
     );
   }
   // Round to kill IEEE-754 noise (1 - 99.9/100 = 0.0009999999999998899 → 0.001).
-  return Number((1 - target / 100).toPrecision(10));
+  const budget = Number((1 - target / 100).toPrecision(10));
+  // An error ratio is at most 1, so an alert whose threshold is 1 or more stays silent in a full outage.
+  const fastest = Math.max(...MWMBR_TIERS.map((t) => t.factor));
+  if (fastest * budget >= 1) {
+    throw new CanaryError(
+      "BAD_INPUT",
+      `--target ${target} is too low: the ${fastest}x page could never fire, even with every request failing. ` +
+        `Use a percentage above ${(100 - 100 / fastest).toFixed(2)}, e.g. 99.9 (not 0.999)`,
+      { target },
+    );
+  }
+  return budget;
 }
 
 /** Sanitize a service name into a Prometheus-safe metric/job token. */
@@ -145,9 +156,10 @@ function quote(v: string): string {
  * Emit a YAML scalar unquoted when it's a safe plain token (so label values render as
  * `severity: ticket`, not `severity: "ticket"` — the S6 verify greps the unquoted form),
  * and quoted otherwise. Prometheus accepts both; the unquoted form is the conventional one.
+ * A bare `null` is not a word in YAML: the label would be lost and the alerts would match nothing.
  */
 function yamlScalar(v: string): string {
-  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(v) ? v : JSON.stringify(v);
+  return /^(?!null$)[a-z_][a-z0-9_-]*$/i.test(v) ? v : JSON.stringify(v);
 }
 
 /** Render a multi-line expr as a YAML block scalar for readability + correctness. */
