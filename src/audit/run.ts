@@ -61,7 +61,7 @@ export function runAudit(dir: string): AuditResult {
       severity: "warning",
       message:
         unread.length > 0
-          ? `Not checked, because canary could not read them or they are over 2 MB: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`
+          ? `Not checked, because canary does not read their language, could not open them, or they are over 2 MB: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`
           : "Nothing was checked: there is no file here that canary can read.",
     });
   }
