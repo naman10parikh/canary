@@ -40,6 +40,10 @@ const TEXT_EXTENSIONS = new Set([
   ".rules",
 ]);
 
+/** Code that can hold a footgun and that canary does not read: a scan names it, and never passes over it. */
+export const OTHER_CODE =
+  /\.(?:py|go|rb|java|kts?|scala|rs|php|cs|fs|swift|exs?|erl|clj|dart|lua|cc?|cpp|hpp?|vue|svelte|astro|html?|tf|hcl|gradle)$/i;
+
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2MB — skip anything larger (likely generated/binary)
 const MAX_FILES = 5000; // bound the walk
 
@@ -82,14 +86,20 @@ export function scanDir(root: string, onLimit?: () => void, onUnread?: (rel: str
       let st;
       try {
         st = statSync(abs);
-      } catch {
+      } catch (err) {
+        // A link that leads nowhere holds nothing. Anything else is there, and canary may not look at it.
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") onUnread?.(relative(root, abs));
         continue;
       }
       if (st.isDirectory()) {
         if (!SKIP_DIRS.has(entry)) stack.push(abs);
         continue;
       }
-      if (!st.isFile() || !hasTextExtension(entry)) continue;
+      if (!st.isFile()) continue;
+      if (!hasTextExtension(entry)) {
+        if (OTHER_CODE.test(entry)) onUnread?.(relative(root, abs));
+        continue;
+      }
       if (st.size > MAX_FILE_BYTES) {
         onUnread?.(relative(root, abs));
         continue;
@@ -98,6 +108,11 @@ export function scanDir(root: string, onLimit?: () => void, onUnread?: (rel: str
       try {
         content = readFileSync(abs, "utf8");
       } catch {
+        onUnread?.(relative(root, abs));
+        continue;
+      }
+      // UTF-16 text read as UTF-8 is full of zeros, and no detector finds a word in it
+      if (content.includes("\0")) {
         onUnread?.(relative(root, abs));
         continue;
       }

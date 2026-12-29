@@ -13,6 +13,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { OTHER_CODE } from "../audit/scanner.js";
 import { CanaryError } from "../lib/cli-result.js";
 
 /** A trace id used as a metric label: in labelNames: [...], .labels({...}) or by (...). */
@@ -192,15 +193,20 @@ function* iterLines(
       let st;
       try {
         st = statSync(abs);
-      } catch {
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") onUnread(relative(root, abs));
         continue;
       }
       if (st.isDirectory()) {
         if (!skip.has(entry)) stack.push(abs);
         continue;
       }
+      if (!st.isFile()) continue;
       const dot = entry.lastIndexOf(".");
-      if (!st.isFile() || dot < 0 || !exts.has(entry.slice(dot).toLowerCase())) continue;
+      if (dot < 0 || !exts.has(entry.slice(dot).toLowerCase())) {
+        if (OTHER_CODE.test(entry)) onUnread(relative(root, abs));
+        continue;
+      }
       if (st.size > 2 * 1024 * 1024) {
         onUnread(relative(root, abs));
         continue;
@@ -209,6 +215,10 @@ function* iterLines(
       try {
         content = readFileSync(abs, "utf8");
       } catch {
+        onUnread(relative(root, abs));
+        continue;
+      }
+      if (content.includes("\0")) {
         onUnread(relative(root, abs));
         continue;
       }

@@ -116,7 +116,7 @@ describe("canary says clean only for what it read", () => {
       }
       if (lockedFolder) chmodSync(join(root, "sub"), 0);
       const code = files.filter((f) => !/py|png/.test(f.name));
-      const unread = lockedFolder || code.some((f) => f.state !== "ok");
+      const unread = lockedFolder || code.some((f) => f.state !== "ok") || files.some((f) => f.name.endsWith(".py"));
       const clean = !unread && code.length > 0 && !code.some((f) => f.bad);
       const audit = runAudit(root).findings.length === 0;
       const cardinality = said(root).includes("clean");

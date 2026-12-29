@@ -14,7 +14,7 @@ import { logger } from "../../lib/logger.js";
 function renderHuman(r: CardinalityResult): string {
   const limitNote =
     "  ! the scan stopped at its file limit, so some folders were not checked. Scan the subfolders one at a time.";
-  const unreadNote = `  ! could not read ${r.unread.length} file(s) or folder(s), or they are over 2 MB: ${r.unread.slice(0, 5).join(", ")}`;
+  const unreadNote = `  ! not checked, because canary does not read their language, could not open them, or they are over 2 MB: ${r.unread.length} file(s) or folder(s), such as ${r.unread.slice(0, 5).join(", ")}`;
   if (r.unboundedLabels.length === 0) {
     if (r.truncated) {
       return `canary cardinality → ${r.dir}\n  no unbounded metric labels in the files scanned.\n${limitNote}`;
