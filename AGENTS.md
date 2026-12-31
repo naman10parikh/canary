@@ -60,7 +60,7 @@ monitoring-as-code) · **pino** (structured logs) · **PagerDuty / incident.io**
 Honest stubs (advertised in `--help`, not yet delivered — their owning cluster lands them): `canary
 release-health`, `canary uptime`. **Exit 0 on success, non-zero on error;** `--json` on
 every data command for agent consumption. `audit`, `cardinality` and `slo` are reports: they exit 0 even when
-they find a problem. A `scan-not-read` finding, or `unread` in the cardinality JSON, names what canary could not read, code in other languages included. Folders named `node_modules`, `dist`, `build`, `.next` and `coverage` are never read, and it does not say so. Read `hasCritical`, `unboundedLabels` and `promtoolValid` in the JSON, or gate on
+they find a problem. A `scan-not-read` finding, or `unread` in the cardinality JSON, names what canary could not read, code in other languages included. Folders named `node_modules`, `dist`, `build` and `.next` are never read, nor `coverage` by `audit`, and it does not say so. Read `hasCritical`, `unboundedLabels` and `promtoolValid` in the JSON, or gate on
 `canary audit <dir> --json | node eval/assert-no-critical-footguns.mjs` in a clone.
 
 Run the CLI straight from GitHub with `npx -y -p github:naman10parikh/canary canary --help`, or from a
