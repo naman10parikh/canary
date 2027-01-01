@@ -30,7 +30,7 @@ the other fleet employees produce; it does not own their verticals.
 
 **App health ONLY. LLM token spend is agentmoney's.** canary may read only
 `gen_ai.client.operation.duration` / `gen_ai.client.operation.exception` / `error.type` off a GenAI span
-and **stops** at `gen_ai.usage.*`. canary and agentmoney read **disjoint attribute sets off the SAME
+and **stops** at `gen_ai.usage.*`. No canary code reads such a span yet. When it does, canary and agentmoney read **disjoint attribute sets off the SAME
 OpenTelemetry GenAI span** (shared tag `gen_ai.request.model`). It is also load-shedding — LLM pipelines
 emit 10–50× normal telemetry. **canary never holds a cost or token metric.** (`brain/EXPERTISE-MAP.md`
 JOB 0.)
