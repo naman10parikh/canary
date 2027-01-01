@@ -20,7 +20,7 @@ the other fleet employees produce; it does not own their verticals.
 - `pnpm test` runs the Vitest suites in `tests/`. One file: `pnpm vitest run tests/slo.test.ts`.
 - `pnpm eval` builds, then runs L1 once and L2 three times. Every run must pass. Without `promtool` on PATH the SLO
   rule check is skipped and the eval still passes, so say so in your report. CI installs promtool.
-- `pnpm test:e2e` runs Playwright and needs its Chromium (`pnpm exec playwright install chromium`). CI does not run it,
+- `pnpm test:e2e` runs Playwright and needs its Chromium (`pnpm exec playwright install chromium`) and `promtool` on PATH, or its SLO test fails. CI does not run it,
   so run it yourself after a change in `web/`.
 - `canary instrument`, the L2 evals and the Playwright setup append to `logs/runs.jsonl`, which git tracks. Set
   `CANARY_RUNS_LOG` to a temp file for the evals, or leave that change out of your commit.
@@ -28,7 +28,7 @@ the other fleet employees produce; it does not own their verticals.
 
 ## THE BOUNDARY (the single most load-bearing fact)
 
-**App health ONLY. LLM token spend is agentmoney's.** canary reads
+**App health ONLY. LLM token spend is agentmoney's.** canary may read only
 `gen_ai.client.operation.duration` / `gen_ai.client.operation.exception` / `error.type` off a GenAI span
 and **stops** at `gen_ai.usage.*`. canary and agentmoney read **disjoint attribute sets off the SAME
 OpenTelemetry GenAI span** (shared tag `gen_ai.request.model`). It is also load-shedding — LLM pipelines
@@ -49,9 +49,9 @@ stub), and canary's own log is `src/lib/logger.ts`, not pino.
 
 | Command | What it does | Encodes |
 | --- | --- | --- |
-| `canary instrument <dir> [--otlp <ep>] [--sentry] [--json]` | Wires OpenTelemetry into a target service so a thrown error → span `exception` event + `error.type`, latency → `http.server.request.duration` histogram. Default OTLP = a local file/in-memory exporter ($0, no creds). | B2 / JOB8 / §9 — instrument once |
+| `canary instrument <dir> [--otlp <ep>] [--sentry] [--json]` | Wires OpenTelemetry into a target service so a thrown error → span `exception` event + `error.type`, latency → `http.server.request.duration` histogram. Default OTLP = a local file of spans, without the histogram ($0, no creds). | B2 / JOB8 / §9 — instrument once |
 | `canary slo --service <name> --target <99.9> [--out <dir>] [--json]` | Scaffolds a `promtool`-valid MWMBR SLO ruleset (14.4× page / 6× page / 1× ticket) with canary's own generator, so Sloth is not needed — SLI as a **ratio** `good/total`, never a raw quantile. In the rules, `job` is the service name with every character outside `A-Za-z0-9_` changed to `_` (`checkout-api` becomes `checkout_api`). Check that it matches your real `job` label, or the alerts never fire. A `--target` below 93.06 is refused, because its 14.4× page could never fire. `promtoolValid` is `null` when promtool is not installed. The `scaffold_slo` MCP tool never runs promtool, so there it is always `null`. | S6 / JOB6 / §2 — burn-rate alerting |
-| `canary audit <dir> [--json]` | Detects the version-specific footguns (`brain/KNOWN-PITFALLS.md`) keyed by §-ID: missing source-map Debug IDs, `tracesSampleRate:1.0` in prod, the ad-blocker silent-drop (no `tunnel`), the v9 `autoSessionTracking`-removed trap, rate-alerts with no volume floor, averaged percentiles, unbounded metric labels, `send_resolved` off, EOL Prometheus. | §1/§1b/§2/§3/§5/§6/§7/§8/§10 |
+| `canary audit <dir> [--json]` | Detects the version-specific footguns (`brain/KNOWN-PITFALLS.md`) keyed by §-ID: missing source-map Debug IDs, `tracesSampleRate:1.0` in prod, the ad-blocker silent-drop (no `tunnel`), the v9 `autoSessionTracking`-removed trap, rate-alerts with no volume floor, averaged percentiles, unbounded metric labels, `send_resolved` off, EOL Prometheus v3.11 only. | §1/§1b/§2/§3/§5/§6/§7/§8/§10 |
 | `canary check-delivery [--channel pagerduty\|slack\|webhook] [--json]` | Fires a synthetic page through each configured channel → confirms receipt → exits 1 if a channel is dead, and names a live channel in `escalations`. It does not send a report through that live channel, so do that yourself. Channels come from `CANARY_DELIVERY_CHANNELS` (a JSON array) or `.canary/delivery.json`; with none set it exits 2. Every type except `mock` posts the same JSON body and counts any 2xx as delivered. That body is not PagerDuty Events API v2, so do not trust a `pagerduty` result. **canary's single strongest differentiator.** | S5 / A4 / §8 — test the delivery path |
 | `canary cardinality <dir> [--json]` | Flags unbounded metric labels (`user_id`/`request_id`/`url.path`) → emits the Collector strip config + states where the value belongs (a trace/event). | S8 / B3 / §5 — tame cardinality |
 | `canary brain "<query>"` | Ranked keyword search over `brain/*.md`, plus `memory/` and `.claude/rules/` in a clone. Returns files, each with its best-matching S-/§-/A- ID when it has one. It can be slow, so allow 120 seconds. If you know the ID, use `canary explain`. | the Memory layer |
@@ -110,7 +110,7 @@ signal. Ship the non-footgun default and detect the footgun. Dogfood the `runs.j
 | --- | --- |
 | `brain/EXPERTISE-MAP.md` | the 10 JOBS — **start here**; JOB 0 = the agentmoney boundary |
 | `brain/TOOL-MATRIX.md` | per-tool default vs alt, the agent-access surface (MCP/CLI/REST), required secrets |
-| `brain/BATTLE-TESTED-SCENARIOS.md` | S1–S18 — real failure/migration cases, each a golden eval with a binary VERIFY |
+| `brain/BATTLE-TESTED-SCENARIOS.md` | S1–S18 — real failure/migration cases, each with an eval task and a Verify line (12 in `eval/`) |
 | `brain/KNOWN-PITFALLS.md` | §1–§12 — version-specific gotchas, each with detection + avoidance |
 | `brain/OPINIONS.md` | the taste layer — A/B/C/D stances, "ALWAYS X / NEVER Y — because Z" |
 | `brain/GAPS-AND-DISPUTES.md` | live disputes (both sides), what's unconfirmed (say "re-verify") |
@@ -119,7 +119,7 @@ Query: `canary brain "page never delivered"` → `BATTLE-TESTED-SCENARIOS.md S5`
 
 ## Secrets
 
-canary reads keys from a gitignored `.env` (see `.env.example` for the surface). The consumed obs-query
+canary reads keys from the environment (names in `.env.example`). Only `pnpm acceptance` loads the gitignored `.env`. The consumed obs-query
 MCPs are registered with **env refs only** (`${SENTRY_AUTH_TOKEN}`, `${GRAFANA_URL}`/`${GRAFANA_API_KEY}`,
 `${PROMETHEUS_URL}`) — **never a literal key in `.mcp.json`, `.mcp.dev.json` or any committed file.** Read-only canary uses
 `*:read` scopes; the gated mutating path needs `project:write`+`event:write` (TOOL-MATRIX §3).

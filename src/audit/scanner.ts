@@ -42,7 +42,7 @@ const TEXT_EXTENSIONS = new Set([
 
 /** Code that can hold a footgun and that canary does not read: a scan names it, and never passes over it. */
 export const OTHER_CODE =
-  /\.(?:py|go|rb|java|kts?|scala|rs|php|cs|fs|swift|exs?|erl|clj|dart|lua|cc?|cpp|hpp?|vue|svelte|astro|html?|tf|hcl|gradle)$/i;
+  /(?:\.(?:py|go|rb|java|kts?|scala|rs|php|cs|fs|swift|exs?|erl|clj|dart|lua|cc?|cpp|hpp?|vue|svelte|astro|html?|tf|hcl|gradle|sh|bash|zsh|ps1)|^(?:Dockerfile|Containerfile)(?:\..+)?)$/i;
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2MB — skip anything larger (likely generated/binary)
 const MAX_FILES = 5000; // bound the walk
