@@ -40,7 +40,8 @@ JOB 0.)
 **OpenTelemetry** (instrument-once substrate) · **Sentry** (errors + traces + release-health + Seer) ·
 **Prometheus + Grafana** (metrics + SLO/MWMBR burn-rate) · **Checkly** (synthetic / uptime,
 monitoring-as-code) · **pino** (structured logs) · **PagerDuty / incident.io** (on-call) ·
-**BetterStack** (uptime alt). Defaults are wired; alts are documented, not wired.
+**BetterStack** (uptime alt). These are the picks, not a list of what is built: Checkly is planned (`canary uptime` is a
+stub), and canary's own log is `src/lib/logger.ts`, not pino.
 
 ## How to call canary
 
