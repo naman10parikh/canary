@@ -49,7 +49,7 @@ trace span emitted locally → an MWMBR alert rule + an SLO scaffolded and `prom
 
 `.claude/settings.json` runs the footgun gate (`.claude/hooks/canary-footgun-gate.js`) before every
 Bash call, and the plugin ships the same gate in `hooks/hooks.json`. It blocks a `git commit` whose
-staged lines add a footgun canary preaches against, and lets every other command through. It reads what is staged before
+staged lines add one of the four footguns it knows, and lets every other command through. It reads what is staged before
 the command starts, so run `git add` as its own command first. `git add x && git commit` and `git commit -a` slip past it.
 
 Two more guards run in this repository only: `block-dangerous-commands.cjs` (Bash) and `protect-secrets.cjs` (file
